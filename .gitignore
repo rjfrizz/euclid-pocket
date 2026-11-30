@@ -1,8 +1,8 @@
-build/
-euclid-pocket
+/build/
+/euclid-pocket
 *.wav
 pocket.cfg
-sets/pocket.eus
+/sets/pocket.eus
 .DS_Store
 external/SDL2/
 android/.gradle/
@@ -10,5 +10,5 @@ android/app/.cxx/
 android/app/build/
 android/build/
 android/local.properties
-sets/
-sounds/
+/sets/
+/sounds/
