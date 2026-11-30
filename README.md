@@ -28,6 +28,9 @@ or a Salamander Grand Piano conversion.
     brew install sdl2
     make run
 
+Or with SDL2 built from its source (`./configure --prefix=<this folder>/external/sdl2-mac
+--disable-shared && make install`), which `make` uses when it's there.
+
 `make` points at the engine in `../tracker-custom/core/source`
 (`make ENGINE=...` for elsewhere).
 

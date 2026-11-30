@@ -12,3 +12,4 @@ android/build/
 android/local.properties
 /sets/
 /sounds/
+external/sdl2-mac/

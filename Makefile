@@ -7,9 +7,11 @@
 
 ENGINE ?= ../tracker-custom/core/source
 CXX ?= c++
+# SDL2: Homebrew's, or one built from source into external/sdl2-mac.
+SDL2_CONFIG ?= $(if $(wildcard external/sdl2-mac/bin/sdl2-config),external/sdl2-mac/bin/sdl2-config,sdl2-config)
 CXXFLAGS ?= -O2 -g
-CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -Iexternal -I$(ENGINE) $(shell sdl2-config --cflags)
-LDLIBS += $(shell sdl2-config --libs)
+CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -Iexternal -I$(ENGINE) $(shell $(SDL2_CONFIG) --cflags)
+LDLIBS += $(shell $(SDL2_CONFIG) --libs)
 
 SRC = src/main_sdl.cpp src/ui.cpp src/player.cpp src/sound.cpp src/tsf_impl.cpp \
       $(ENGINE)/euclid/euclidEngine.cpp $(ENGINE)/euclid/euclidSets.cpp
