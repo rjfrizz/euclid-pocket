@@ -104,6 +104,17 @@ class Ui
     std::string message;
     uint32_t messageUntil = 0;
 
+    // Pages, L2 / R2: the settings, or the selected channel's modulators.
+    int page = 0;
+    int mod = 0;    // the modulator picked (A-D)
+    int modRow = 0; // its row, an index into the modulator rows (some hidden)
+
+    // Each modulator's recent values, for the graphs: 8 channels, 4 each.
+    static constexpr int kHistory = 128;
+    int16_t history[8][4][kHistory] = {};
+    int historyAt = 0;
+    uint32_t nextSample = 0;
+
     void act(Button b, bool repeat);
     void adjust(int delta, bool coarse);
     void say(const std::string& s);
@@ -117,11 +128,17 @@ class Ui
     void drawChannels(Canvas& c);
     void drawPanel(Canvas& c);
     void drawFooter(Canvas& c);
-    void drawRow(Canvas& c, int col, int i, int x0, int w);
+    void drawMods(Canvas& c);
+    void drawRow(Canvas& c, const Row& r, int x0, int top, int w, bool here);
+
+    const Row* currentRow();
+    void moveModRow(int d);
+    void snapModRow();
 
   public:
     // For the rows' callbacks.
     int selectedChannel() const { return channel; }
+    int selectedMod() const { return mod; }
     int& progressionIndex() { return progIndex; }
     int& setFile() { return setIndex; }
     int& fontFile() { return fontIndex; }

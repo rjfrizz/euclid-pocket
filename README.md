@@ -68,18 +68,26 @@ taken as) at the bottom of the screen, for checking the mapping.
 
 | Handheld | Mac key | |
 |---|---|---|
-| D-pad | arrows | move between settings; left/right swaps the channel and global columns |
+| D-pad | arrows | move between settings; left/right swaps the channel and global columns (Mods: moves between A-D) |
 | A held + D-pad | Z + arrows | change the setting: left/right by 1, up/down by more |
 | B | X | mute the channel |
 | C | C | progression on/off (the Prog row's), at the launch point |
 | X | A | channel on/off |
 | L1 / R1 | Q / E | previous / next channel |
+| L2 / R2 | 1 / 3 | page: Settings, Mods |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
-Y, Z, L2 and R2 are free for the pages to come. On the **Set** and **Font**
+Y and Z are free for the pages to come. On the **Set** and **Font**
 rows, A + D-pad picks a file and letting go of A loads it (a set while
 playing starts at the launch point).
+
+**Mods** shows the channel's four modulators (A-D) side by side, each with
+a graph of its last two seconds and only the settings that apply: Rate and
+Phase for the smooth shapes, the rhythm for the Euclidean ones, Target for
+Mod amount / Mod rate, CC, Delay and Fade for MIDI CC and Fine pitch. With a
+SoundFont, CC reaches TinySoundFont, which acts on volume (7), pan (10) and
+expression (11), not on a filter.
 
 Edits are heard straight away (rhythm and key changes at the launch point,
 as on the Tracker with Shift held).
@@ -94,7 +102,7 @@ as on the Tracker with Shift held).
 ## Plan
 
 1. Mac: engine + SoundFont piano + a first screen. *(done)*
-2. More of the Tracker's pages: SEQ note entry, modulators, Shift lanes, the
+2. More of the Tracker's pages: SEQ note entry, modulators *(done)*, Shift lanes, the
    Perform page (Freeze, chord and mode tools), scenes and chains.
 3. Android: an APK for the Retroid. *(first build: SDL's AAudio output;
    latency and the button mapping to check on the device, Oboe if needed)*

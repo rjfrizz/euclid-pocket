@@ -53,6 +53,7 @@ struct Ui::Row
     int coarse;
     int (*hiFn)(Ui&) = nullptr; // a range that depends on other settings
     bool onRelease = false;     // applied when A is let go (loads files)
+    bool (*shown)(Ui&) = nullptr; // hidden when it returns false (doesn't apply)
 };
 
 namespace
@@ -229,6 +230,99 @@ const Row kGlobalRows[] = {
 
 constexpr int kChannelRowCount = sizeof(kChannelRows) / sizeof(kChannelRows[0]);
 constexpr int kGlobalRowCount = sizeof(kGlobalRows) / sizeof(kGlobalRows[0]);
+
+// The modulators page: the selected channel's modulator `selectedMod()`.
+Mod getMod(Ui& u) { return E().getExpression(u.selectedChannel()).mod[u.selectedMod()]; }
+void putMod(Ui& u, const Mod& m)
+{
+    Expression x = E().getExpression(u.selectedChannel());
+    x.mod[u.selectedMod()] = m;
+    E().setExpression(u.selectedChannel(), x);
+}
+
+bool modEuclid(Ui& u) { return isEuclidShape(getMod(u).shape); }
+bool modSmooth(Ui& u) { return !modEuclid(u); }
+bool modEnvelope(Ui& u) { return getMod(u).shape == ModShape::euclidEnvelope; }
+bool modTargets(Ui& u)
+{
+    const ModDest d = getMod(u).dest;
+    return d == ModDest::modAmount || d == ModDest::modRate;
+}
+bool modCc(Ui& u) { return getMod(u).dest == ModDest::cc; }
+bool modTimed(Ui& u) { return getMod(u).dest == ModDest::cc || getMod(u).dest == ModDest::finePitch; }
+
+void fmtModTime(Ui&, int v, char* o, size_t n)
+{
+    const int ms = modTimeMs(static_cast<uint8_t>(v));
+    if (ms == 0)
+        copyText(o, n, "None");
+    else if (ms < 1000)
+        snprintf(o, n, "%d ms", ms);
+    else
+        snprintf(o, n, "%d.%d s", ms / 1000, ms % 1000 / 100);
+}
+
+constexpr uint8_t kAutoRotate[] = {0, 1, 2, 4, 8};
+
+#define MOD_ROW(label, field, lo, hi, coarse, fmt, hiFn, shown)                         \
+    Row                                                                                 \
+    {                                                                                   \
+        label, [](Ui& u) { return static_cast<int>(getMod(u).field); },                 \
+            [](Ui& u, int v) {                                                          \
+                Mod m = getMod(u);                                                      \
+                m.field = static_cast<decltype(m.field)>(v);                            \
+                putMod(u, m);                                                           \
+            },                                                                          \
+            fmt, lo, hi, coarse, hiFn, false, shown                                     \
+    }
+
+const Row kModRows[] = {
+    MOD_ROW("Dest", dest, 0, static_cast<int>(ModDest::count) - 1, 1,
+            [](Ui&, int v, char* o, size_t n) { copyText(o, n, modDestName(static_cast<ModDest>(v))); }, nullptr,
+            nullptr),
+    MOD_ROW("Shape", shape, 0, static_cast<int>(ModShape::count) - 1, 1,
+            [](Ui&, int v, char* o, size_t n) { copyText(o, n, modShapeName(static_cast<ModShape>(v))); }, nullptr,
+            nullptr),
+    MOD_ROW("Amount", amount, -100, 100, 10, [](Ui&, int v, char* o, size_t n) { snprintf(o, n, "%+d%%", v); },
+            nullptr, nullptr),
+    MOD_ROW("Rate", rate, 0, static_cast<int>(ModRate::count) - 1, 1,
+            [](Ui&, int v, char* o, size_t n) { copyText(o, n, modRateName(static_cast<ModRate>(v))); }, nullptr,
+            modSmooth),
+    MOD_ROW("Phase", phase, 0, 99, 10, fmtPercent, nullptr, modSmooth),
+    MOD_ROW("Division", division, 0, static_cast<int>(Division::count) - 1, 1,
+            [](Ui&, int v, char* o, size_t n) { copyText(o, n, divisionName(static_cast<Division>(v))); }, nullptr,
+            modEuclid),
+    MOD_ROW("Steps", steps, 1, kMaxSteps, 4, fmtInt, nullptr, modEuclid),
+    MOD_ROW("Pulses", pulses, 0, 0, 4, fmtInt, [](Ui& u) { return static_cast<int>(getMod(u).steps); }, modEuclid),
+    MOD_ROW("Rotate", rotation, 0, 0, 4, fmtInt, [](Ui& u) { return getMod(u).steps - 1; }, modEuclid),
+    {"Auto rot",
+     [](Ui& u) {
+         for (int i = 0; i < 5; i++)
+             if (kAutoRotate[i] == getMod(u).autoRotate)
+                 return i;
+         return 0;
+     },
+     [](Ui& u, int v) {
+         Mod m = getMod(u);
+         m.autoRotate = kAutoRotate[v];
+         putMod(u, m);
+     },
+     [](Ui&, int v, char* o, size_t n) {
+         if (v == 0)
+             copyText(o, n, "Off");
+         else
+             snprintf(o, n, "%d bar%s", kAutoRotate[v], v == 1 ? "" : "s");
+     },
+     0, 4, 1, nullptr, false, modEuclid},
+    MOD_ROW("Length", length, 1, kMaxSteps, 4, fmtInt, nullptr, modEnvelope),
+    MOD_ROW("Target", target, 0, kModsPerChannel - 1, 1,
+            [](Ui&, int v, char* o, size_t n) { snprintf(o, n, "Mod %c", 'A' + v); }, nullptr, modTargets),
+    MOD_ROW("CC", cc, 0, 127, 10, fmtInt, nullptr, modCc),
+    MOD_ROW("Delay", delay, 0, kModTimeCount - 1, 4, fmtModTime, nullptr, modTimed),
+    MOD_ROW("Fade", fade, 0, kModTimeCount - 1, 4, fmtModTime, nullptr, modTimed),
+};
+constexpr int kModRowCount = sizeof(kModRows) / sizeof(kModRows[0]);
+bool rowShown(Ui& u, const Row& r) { return !r.shown || r.shown(u); }
 
 const Row& rowAt(int column, int index) { return column == 0 ? kChannelRows[index] : kGlobalRows[index]; }
 int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount; }
@@ -470,11 +564,51 @@ void Ui::update(uint32_t ms)
             act(b, true);
         }
     }
+
+    // The modulators' values, for their graphs, about 60 times a second.
+    static_assert(kChannels == 8 && kModsPerChannel == 4, "history's size");
+    if (now >= nextSample)
+    {
+        nextSample = now + 16;
+        historyAt = (historyAt + 1) % kHistory;
+        for (int ch = 0; ch < kChannels; ch++)
+            for (int m = 0; m < kModsPerChannel; m++)
+                history[ch][m][historyAt] = E().getModValue(ch, m);
+    }
+}
+
+const Ui::Row* Ui::currentRow()
+{
+    if (page == 1)
+        return &kModRows[modRow];
+    return &rowAt(column, row[column]);
+}
+
+// The next row shown, up or down from the one picked, round the ends.
+void Ui::moveModRow(int d)
+{
+    for (int i = 1; i <= kModRowCount; i++)
+    {
+        const int r = ((modRow + d * i) % kModRowCount + kModRowCount) % kModRowCount;
+        if (rowShown(*this, kModRows[r]))
+        {
+            modRow = r;
+            return;
+        }
+    }
+}
+
+// After the modulator or channel changes, a row it shows: this one, else
+// the nearest above.
+void Ui::snapModRow()
+{
+    while (modRow > 0 && !rowShown(*this, kModRows[modRow]))
+        modRow--;
 }
 
 void Ui::adjust(int delta, bool coarse)
 {
-    const Row& r = rowAt(column, row[column]);
+    const Row& r = *currentRow();
     const int hi = rowHi(*this, r);
     if (hi < r.lo)
         return;
@@ -504,6 +638,8 @@ void Ui::act(Button b, bool repeat)
             const int d = b == Button::up ? 1 : -1;
             if (editing)
                 adjust(d, true);
+            else if (page == 1)
+                moveModRow(-d);
             else
             {
                 int& r = row[column];
@@ -517,7 +653,14 @@ void Ui::act(Button b, bool repeat)
             const int d = b == Button::right ? 1 : -1;
             if (editing)
                 adjust(d, false);
-            else if (!repeat)
+            else if (repeat)
+                break;
+            else if (page == 1)
+            {
+                mod = (mod + d + kModsPerChannel) % kModsPerChannel;
+                snapModRow();
+            }
+            else
             {
                 column = 1 - column;
                 if (row[column] >= rowCount(column))
@@ -526,10 +669,16 @@ void Ui::act(Button b, bool repeat)
             break;
         }
         case Button::l1:
-            channel = (channel + kChannels - 1) % kChannels;
-            break;
         case Button::r1:
-            channel = (channel + 1) % kChannels;
+            channel = (channel + (b == Button::r1 ? 1 : kChannels - 1)) % kChannels;
+            snapModRow();
+            break;
+        case Button::l2:
+        case Button::r2:
+            if (editing)
+                break; // a page change mid-edit would edit the wrong row
+            page = 1 - page;
+            snapModRow();
             break;
         case Button::b:
         {
@@ -617,13 +766,27 @@ void Ui::drawHeader(Canvas& c)
     const Key k = E().getActiveGlobalKey();
     x = 280;
     x += label(c, x, cy, rootName(k.root), kText, kBody, Weight::bold);
-    label(c, x + 10, cy, scaleName(k.scale), kSoft, kBody);
+    const int tabsX = 568, tabW = 104;
+    snprintf(buf, sizeof(buf), "%s", scaleName(k.scale));
+    fit(c, buf, tabsX - 20 - (x + 10), kBody);
+    label(c, x + 10, cy, buf, kSoft, kBody);
+
+    // The pages (L2 / R2).
+    static const char* const pages[] = {"Settings", "Mods"};
+    c.rect(tabsX, by, 2 * tabW + 8, bs, kBg, 12);
+    for (int i = 0; i < 2; i++)
+    {
+        if (i == page)
+            c.rect(tabsX + 4 + i * tabW, by + 4, tabW, bs - 8, kAccent, 9, 46);
+        label(c, tabsX + 4 + i * tabW + tabW / 2, cy, pages[i], i == page ? kAccent : kDim, 19, Weight::bold,
+              Align::center);
+    }
 
     // The beat in the bar, and the level.
     const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
     for (int i = 0; i < 4; i++)
-        c.rect(640 + i * 24, cy - 6, 12, 12, i == beat ? kAccent : kFaint, 6);
-    const int meterX = 750, meterW = 200;
+        c.rect(812 + i * 22, cy - 6, 12, 12, i == beat ? kAccent : kFaint, 6);
+    const int meterX = 912, meterW = 140;
     const int level = static_cast<int>(P().peak() * meterW);
     c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
     c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
@@ -696,18 +859,18 @@ void Ui::drawChannels(Canvas& c)
     }
 }
 
-void Ui::drawRow(Canvas& c, int col, int i, int x0, int w)
+void Ui::drawRow(Canvas& c, const Row& r, int x0, int top, int w, bool here)
 {
     char buf[64];
-    const bool editing = held[static_cast<int>(Button::a)];
-    const Row& r = rowAt(col, i);
-    const int top = kPanelY + kPanelPad + i * kPanelLine;
+    const bool editing = here && held[static_cast<int>(Button::a)];
     const int cy = top + kPanelLine / 2;
-    const bool here = col == column && i == row[col];
+    const bool narrow = w < 400; // the modulators' cards
+    const int pad = narrow ? 18 : 24;
+    const int size = narrow ? 21 : kRowText;
     if (here)
         c.rect(x0 + 8, top, w - 16, kPanelLine, kAccent, 8, editing ? 64 : 34);
 
-    const int lw = label(c, x0 + 24, cy, r.label, here ? kAccent : kDim, kRowText, here ? Weight::bold : Weight::regular);
+    const int lw = label(c, x0 + pad, cy, r.label, here ? kAccent : kDim, size, here ? Weight::bold : Weight::regular);
     int v = r.get(*this);
     if (here && pending && pendingRow == &r)
         v = pendingValue;
@@ -717,30 +880,106 @@ void Ui::drawRow(Canvas& c, int col, int i, int x0, int w)
         r.fmt(*this, v, buf, sizeof(buf));
 
     // The value at the right; while editing, between arrows.
-    int right = x0 + w - 24;
-    const uint32_t ink = here && editing ? kHead : kText;
-    if (here && editing)
+    int right = x0 + w - pad;
+    if (editing)
     {
         c.playSign(right - 10, cy - 5, 10, kAccent);
         right -= 22;
     }
-    fit(c, buf, right - (x0 + 24 + lw + 24) - (here && editing ? 22 : 0), kRowText, Weight::bold);
-    const int vw = label(c, right, cy, buf, ink, kRowText, Weight::bold, Align::right);
-    if (here && editing)
-    {
+    fit(c, buf, right - (x0 + pad + lw + 16) - (editing ? 22 : 0), size, Weight::bold);
+    const int vw = label(c, right, cy, buf, editing ? kHead : kText, size, Weight::bold, Align::right);
+    if (editing)
         c.playSign(right - vw - 22, cy - 5, 10, kAccent, true);
-    }
 }
 
 void Ui::drawPanel(Canvas& c)
 {
+    if (page == 1)
+    {
+        drawMods(c);
+        return;
+    }
     const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
     c.rect(kLeftX, kPanelY, kLeftW, h, kCard, 16);
     c.rect(kRightX, kPanelY, kRightW, h, kCard, 16);
-    for (int i = 0; i < rowCount(0); i++)
-        drawRow(c, 0, i, kLeftX, kLeftW);
-    for (int i = 0; i < rowCount(1); i++)
-        drawRow(c, 1, i, kRightX, kRightW);
+    for (int col = 0; col < 2; col++)
+        for (int i = 0; i < rowCount(col); i++)
+            drawRow(c, rowAt(col, i), col == 0 ? kLeftX : kRightX, kPanelY + kPanelPad + i * kPanelLine,
+                    col == 0 ? kLeftW : kRightW, col == column && i == row[col]);
+}
+
+// The selected channel's four modulators, side by side: each with a graph
+// of its recent values and the settings that apply to its shape and
+// destination.
+void Ui::drawMods(Canvas& c)
+{
+    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int gap = 12;
+    const int w = (kWidth - 2 * kMargin - (kModsPerChannel - 1) * gap) / kModsPerChannel;
+    const int saved = mod;
+    const Expression x = E().getExpression(channel);
+    for (int m = 0; m < kModsPerChannel; m++)
+    {
+        const int x0 = kMargin + m * (w + gap);
+        const bool here = m == mod;
+        const Mod& md = x.mod[m];
+        const bool on = md.dest != ModDest::off;
+        if (here)
+            c.rect(x0 - 2, kPanelY - 2, w + 4, h + 4, kAccent, 18, 150);
+        c.rect(x0, kPanelY, w, h, kCard, 16);
+
+        // A badge with its letter, and where it goes.
+        char letter[2] = {static_cast<char>('A' + m), 0};
+        const int cy = kPanelY + 34;
+        c.rect(x0 + 16, cy - 16, 32, 32, on ? kAccent : kFaint, 16);
+        label(c, x0 + 32, cy, letter, on ? kCard : kDim, 19, Weight::bold, Align::center);
+        char dest[32];
+        snprintf(dest, sizeof(dest), "%s", on ? modDestName(md.dest) : "Off");
+        if (md.dest == ModDest::cc)
+            snprintf(dest, sizeof(dest), "CC %d", md.cc);
+        else if (md.dest == ModDest::modAmount || md.dest == ModDest::modRate)
+            snprintf(dest, sizeof(dest), "%c %s", 'A' + md.target, md.dest == ModDest::modAmount ? "depth" : "rate");
+        fit(c, dest, w - 76, 22, Weight::bold);
+        label(c, x0 + 60, cy, dest, on ? kText : kDim, 22, Weight::bold);
+
+        // The graph: the last two seconds, newest at the right. Smooth
+        // shapes swing both ways round the middle, Euclidean ones push up.
+        const int gx = x0 + 14, gy = kPanelY + 66, gw = w - 28, gh = 76;
+        c.rect(gx, gy, gw, gh, kBg, 10);
+        const bool bipolar = !isEuclidShape(md.shape);
+        const int base = bipolar ? gy + gh / 2 : gy + gh - 8;
+        const int span = bipolar ? gh / 2 - 8 : gh - 16;
+        if (bipolar)
+            c.rect(gx + 8, base, gw - 16, 1, kFaint);
+        const uint32_t ink = on ? (here ? kAccent : kSoft) : kDim;
+        const int16_t* hist = history[channel][m];
+        int prevY = -1;
+        for (int k = 0; k < kHistory; k++)
+        {
+            const int v = hist[(historyAt + 1 + k) % kHistory];
+            const int px = gx + 8 + k * (gw - 16) / kHistory;
+            const int pw = gx + 8 + (k + 1) * (gw - 16) / kHistory - px;
+            const int y = base - v * span / 1000;
+            c.rect(px, y < base ? y : base, pw, y < base ? base - y : y - base, ink, 0, 40);
+            const int top = prevY < 0 ? y : (prevY < y ? prevY : y);
+            const int bot = prevY < 0 ? y : (prevY > y ? prevY : y);
+            c.rect(px, top - 1, pw, bot - top + 3, ink);
+            prevY = y;
+        }
+
+        // Its settings (the rows read the selected modulator, so point it
+        // at this one while drawing).
+        mod = m;
+        int top = kPanelY + 156;
+        for (int i = 0; i < kModRowCount; i++)
+        {
+            if (!rowShown(*this, kModRows[i]))
+                continue;
+            drawRow(c, kModRows[i], x0, top, w, here && i == modRow);
+            top += kPanelLine;
+        }
+        mod = saved;
+    }
 }
 
 void Ui::drawFooter(Canvas& c)
@@ -763,8 +1002,9 @@ void Ui::drawFooter(Canvas& c)
     }
 
     // The buttons, as keycaps.
-    static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"B", "mute"},
-                                           {"X", "on / off"},  {"C", "progression"}, {"Start", "play"}};
+    static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"L2  R2", "page"},
+                                           {"B", "mute"},       {"X", "on / off"},       {"C", "progression"},
+                                           {"Start", "play"}};
     int x = kMargin + 8;
     for (const auto& h : hints)
     {
