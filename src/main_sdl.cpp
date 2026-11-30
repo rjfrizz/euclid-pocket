@@ -11,60 +11,18 @@
 #include "player.h"
 #include "ui.h"
 
-#include "font8x8_basic.h"
+#include "sdl_canvas.h"
 
 #include <SDL.h>
 #include <filesystem>
 #include <stdio.h>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
 namespace
 {
-class SdlCanvas : public Canvas
-{
-  public:
-    explicit SdlCanvas(SDL_Renderer* r) : ren(r)
-    {
-        // The font as one texture: 128 glyphs of 8 x 8, white on clear.
-        font = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, 128 * 8, 8);
-        static uint32_t px[128 * 8 * 8];
-        for (int g = 0; g < 128; g++)
-            for (int y = 0; y < 8; y++)
-                for (int x = 0; x < 8; x++)
-                    px[y * 128 * 8 + g * 8 + x] = (font8x8_basic[g][y] >> x) & 1 ? 0xFFFFFFFFu : 0;
-        SDL_UpdateTexture(font, nullptr, px, 128 * 8 * 4);
-        SDL_SetTextureBlendMode(font, SDL_BLENDMODE_BLEND);
-    }
-    ~SdlCanvas() override { SDL_DestroyTexture(font); }
-
-    void rect(int x, int y, int w, int h, uint32_t rgb) override
-    {
-        SDL_SetRenderDrawColor(ren, rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF, 255);
-        SDL_Rect r{x, y, w, h};
-        SDL_RenderFillRect(ren, &r);
-    }
-
-    void text(int x, int y, const char* s, uint32_t rgb, int scale) override
-    {
-        SDL_SetTextureColorMod(font, rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF);
-        for (; *s; s++, x += 8 * scale)
-        {
-            const unsigned char ch = static_cast<unsigned char>(*s);
-            if (ch == ' ' || ch >= 128)
-                continue;
-            SDL_Rect src{ch * 8, 0, 8, 8};
-            SDL_Rect dst{x, y, 8 * scale, 8 * scale};
-            SDL_RenderCopy(ren, font, &src, &dst);
-        }
-    }
-
-  private:
-    SDL_Renderer* ren;
-    SDL_Texture* font;
-};
-
 bool keyButton(SDL_Keycode k, Button& b)
 {
     switch (k)
@@ -233,7 +191,17 @@ int main(int argc, char** argv)
     if (dev)
         SDL_PauseAudioDevice(dev, 0);
 
-    SdlCanvas canvas(ren);
+#ifdef __ANDROID__
+    SdlCanvas canvas(ren, {"fonts/"}); // in the APK's assets
+#else
+    std::vector<std::string> fontDirs = {(fs::path(dataDir) / "assets" / "fonts").string() + "/"};
+    if (char* base = SDL_GetBasePath())
+    {
+        fontDirs.push_back(std::string(base) + "assets/fonts/");
+        SDL_free(base);
+    }
+    SdlCanvas canvas(ren, fontDirs);
+#endif
     bool running = true;
     while (running && !ui.quitRequested())
     {

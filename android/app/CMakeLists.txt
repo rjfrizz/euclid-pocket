@@ -15,6 +15,7 @@ set(POCKET ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 # The app: libmain.so, its SDL_main called from SDLActivity.
 add_library(main SHARED
     ${POCKET}/src/main_sdl.cpp
+    ${POCKET}/src/sdl_canvas.cpp
     ${POCKET}/src/ui.cpp
     ${POCKET}/src/player.cpp
     ${POCKET}/src/sound.cpp

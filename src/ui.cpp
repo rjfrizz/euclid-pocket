@@ -19,16 +19,18 @@ namespace
 Engine& E() { return euclidEngine; }
 Player& P() { return Player::get(); }
 
-constexpr uint32_t kBg = 0x000000;
-constexpr uint32_t kPanel = 0x0E1216;
-constexpr uint32_t kText = 0xD8DEE4;
-constexpr uint32_t kDim = 0x56606B;
-constexpr uint32_t kFaint = 0x262C33;
+constexpr uint32_t kBg = 0x0A0C10;
+constexpr uint32_t kCard = 0x14181E;
+constexpr uint32_t kText = 0xE8ECF0;
+constexpr uint32_t kSoft = 0xA4ADB8;
+constexpr uint32_t kDim = 0x66707C;
+constexpr uint32_t kFaint = 0x252B33;
+constexpr uint32_t kStep = 0x20262E;
+constexpr uint32_t kStepHead = 0x4A535E;
 constexpr uint32_t kAccent = 0x2EC4B6;
-constexpr uint32_t kPulse = 0xE9C46A;
+constexpr uint32_t kPulse = 0xF0C35E;
 constexpr uint32_t kHead = 0xFFFFFF;
-constexpr uint32_t kMuted = 0x8A4242;
-constexpr uint32_t kCursor = 0x163A3F;
+constexpr uint32_t kMuted = 0xC4615C;
 
 const char* const kNoteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
@@ -233,20 +235,55 @@ int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCou
 int rowHi(Ui& u, const Row& r) { return r.hiFn ? r.hiFn(u) : r.hi; }
 
 // Layout, in the 1240 x 1080 screen.
-constexpr int kScale = 4; // 32-pixel characters
-constexpr int kChar = 8 * kScale;
-constexpr int kHeaderY = 10;
-constexpr int kChannelsY = 62;
-constexpr int kChannelLine = 44;
-constexpr int kPanelY = kChannelsY + 8 * kChannelLine + 16;
-constexpr int kPanelLine = 34;
-constexpr int kLeftX = 16;
-constexpr int kRightX = 744;
-constexpr int kLeftLabel = 8;  // characters
-constexpr int kRightLabel = 7;
+constexpr int kMargin = 16;
+constexpr int kHeaderY = 12;
+constexpr int kHeaderH = 64;
+constexpr int kChannelsY = 88;
+constexpr int kChannelLine = 42;
+constexpr int kPanelY = kChannelsY + 8 * kChannelLine + 12;
+constexpr int kPanelPad = 8;
+constexpr int kPanelLine = 32;
+constexpr int kLeftX = kMargin;
+constexpr int kLeftW = 716;
+constexpr int kRightX = kLeftX + kLeftW + 12;
+constexpr int kRightW = Ui::kWidth - kMargin - kRightX;
 constexpr int kStripX = 296;
 constexpr int kStripW = 704;
-constexpr int kFooterY = Ui::kHeight - 38;
+constexpr int kFooterMid = Ui::kHeight - 26;
+
+// Type sizes, pixels to the em.
+constexpr int kTitle = 32;
+constexpr int kBody = 26;
+constexpr int kRowText = 23;
+constexpr int kSmall = 18;
+
+enum class Align
+{
+    left,
+    right,
+    center
+};
+
+// Text with its capitals centred on cy (Inter's cap height is 0.727 em).
+// Returns its width.
+int label(Canvas& c, int x, int cy, const char* s, uint32_t rgb, int size, Weight w = Weight::regular,
+          Align a = Align::left)
+{
+    const int base = cy + (size * 364 + 500) / 1000;
+    if (a != Align::left)
+    {
+        const int tw = c.textWidth(s, size, w);
+        x -= a == Align::right ? tw : tw / 2;
+    }
+    return c.text(x, base, s, rgb, size, w);
+}
+
+// Cut s short until it fits in maxW.
+void fit(Canvas& c, char* s, int maxW, int size, Weight w = Weight::regular)
+{
+    for (size_t n = strlen(s); n > 0 && c.textWidth(s, size, w) > maxW; n--)
+        s[n - 1] = 0;
+}
 } // namespace
 
 //------------------------------------------------------------------------------
@@ -561,34 +598,46 @@ void Ui::drawHeader(Canvas& c)
 {
     char buf[64];
     const bool playing = P().isPlaying();
-    // Play: a triangle; stopped: a square.
+    const int cy = kHeaderY + kHeaderH / 2;
+    c.rect(kMargin, kHeaderY, kWidth - 2 * kMargin, kHeaderH, kCard, 16);
+
+    // Play: a triangle on the accent; stopped: a square.
+    const int bx = kMargin + 12, by = kHeaderY + 10, bs = kHeaderH - 20;
+    c.rect(bx, by, bs, bs, playing ? kAccent : kFaint, 12);
     if (playing)
-        for (int i = 0; i < 14; i++)
-            c.rect(kLeftX + i * 2, kHeaderY + 2 + i, 2, 28 - 2 * i, kAccent);
+        c.playSign(bx + bs / 2 - 8, cy - 10, 20, kCard);
     else
-        c.rect(kLeftX, kHeaderY + 4, 24, 24, kDim);
-    snprintf(buf, sizeof(buf), "%3d BPM", static_cast<int>(P().getTempo() + 0.5f));
-    c.text(kLeftX + 44, kHeaderY, buf, kText, kScale);
+        c.rect(bx + bs / 2 - 8, cy - 8, 16, 16, kDim, 3);
+
+    int x = bx + bs + 18;
+    snprintf(buf, sizeof(buf), "%d", static_cast<int>(P().getTempo() + 0.5f));
+    x += label(c, x, cy, buf, kText, kTitle, Weight::bold);
+    label(c, x + 8, cy, "BPM", kDim, kSmall, Weight::bold);
 
     const Key k = E().getActiveGlobalKey();
-    snprintf(buf, sizeof(buf), "%s %s", rootName(k.root), scaleName(k.scale));
-    c.text(kLeftX + 44 + 9 * kChar, kHeaderY, buf, kText, kScale);
+    x = 280;
+    x += label(c, x, cy, rootName(k.root), kText, kBody, Weight::bold);
+    label(c, x + 10, cy, scaleName(k.scale), kSoft, kBody);
+
+    // The beat in the bar, and the level.
+    const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
+    for (int i = 0; i < 4; i++)
+        c.rect(640 + i * 24, cy - 6, 12, 12, i == beat ? kAccent : kFaint, 6);
+    const int meterX = 750, meterW = 200;
+    const int level = static_cast<int>(P().peak() * meterW);
+    c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
+    c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
 
     if (E().isProgressing())
     {
         char chord[16];
         const Progression& p = E().getProgression();
         progressionChordName(p.slot[E().getProgressionSlot()], E().getProgressionHome().root, chord, sizeof(chord));
-        c.text(kWidth - 16 - 6 * kChar, kHeaderY, chord, kPulse, kScale);
+        const int w = c.textWidth(chord, kBody, Weight::bold) + 36;
+        const int right = kWidth - kMargin - 10;
+        c.rect(right - w, by, w, bs, kPulse, 12, 36);
+        label(c, right - w / 2, cy, chord, kPulse, kBody, Weight::bold, Align::center);
     }
-
-    // The beat in the bar, and the level.
-    const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
-    for (int i = 0; i < 4; i++)
-        c.rect(kLeftX + 44 + i * 18, kHeaderY + 38, 14, 6, i == beat ? kAccent : kFaint);
-    const int level = static_cast<int>(P().peak() * 200);
-    c.rect(kLeftX + 140, kHeaderY + 40, 200, 3, kFaint);
-    c.rect(kLeftX + 140, kHeaderY + 40, level > 200 ? 200 : level, 3, P().peak() > 0.98f ? kMuted : kDim);
 }
 
 void Ui::drawChannels(Canvas& c)
@@ -596,35 +645,43 @@ void Ui::drawChannels(Canvas& c)
     char buf[32];
     for (int ch = 0; ch < kChannels; ch++)
     {
-        const int y = kChannelsY + ch * kChannelLine;
+        const int top = kChannelsY + ch * kChannelLine;
+        const int cy = top + kChannelLine / 2;
         const Expression x = E().getExpression(ch);
         const Rhythm r = E().getActiveRhythm(ch);
-        if (ch == channel)
-            c.rect(0, y - 4, kWidth, kChannelLine, kPanel);
+        const bool here = ch == channel;
+        if (here)
+        {
+            c.rect(kMargin, top + 2, kWidth - 2 * kMargin, kChannelLine - 4, kCard, 12);
+            c.rect(kMargin, top + 10, 4, kChannelLine - 20, kAccent, 2);
+        }
         const uint32_t ink = !x.enabled ? kDim : (x.muted ? kMuted : kText);
 
         snprintf(buf, sizeof(buf), "%d", ch + 1);
-        c.text(kLeftX, y, buf, ch == channel ? kAccent : kDim, kScale);
+        label(c, kMargin + 28, cy, buf, here ? kAccent : kDim, kRowText, Weight::bold, Align::center);
         const char* name = E().getNameShown(ch);
         if (!name)
             name = x.output == ChannelOutput::sampler ? P().sound().presetName(x.instrument)
                                                       : P().sound().presetName(P().sound().partPreset(x.midiChannel - 1));
-        snprintf(buf, sizeof(buf), "%.7s", name);
-        c.text(kLeftX + 40, y, buf, ink, kScale);
+        snprintf(buf, sizeof(buf), "%s", name);
+        fit(c, buf, kStripX - 72 - 20, kBody);
+        label(c, 72, cy, buf, ink, kBody, here ? Weight::bold : Weight::regular);
 
         // The rhythm: pulses lit, the step playing marked.
         const int steps = r.steps ? r.steps : 1;
         int w = kStripW / steps;
         if (w > 44)
             w = 44;
+        const int gap = w > 16 ? 6 : 3;
         const int cur = P().isPlaying() ? E().getCurrentStep(ch) : -1;
         for (int i = 0; i < steps; i++)
         {
             const bool pulse = stepIsPulse(r, static_cast<uint8_t>(i));
-            uint32_t col = pulse ? (x.enabled ? (x.muted ? kMuted : kPulse) : kDim) : kFaint;
+            uint32_t col = pulse ? (x.enabled ? (x.muted ? kMuted : kPulse) : kDim) : kStep;
             if (i == cur && x.enabled)
-                col = pulse ? kHead : kDim;
-            c.rect(kStripX + i * w, y + 2, w - (w > 8 ? 4 : 1), 28, col);
+                col = pulse ? kHead : kStepHead;
+            const int pw = w - gap;
+            c.rect(kStripX + i * w, cy - 12, pw, 24, col, pw < 12 ? pw / 2 : 6);
         }
 
         uint8_t notes[kMaxVoices];
@@ -633,50 +690,62 @@ void Ui::drawChannels(Canvas& c)
         {
             noteName(notes[0], buf, sizeof(buf));
             if (n > 1)
-                snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), "+%d", n - 1);
-            c.text(kStripX + kStripW + 16, y + 4, buf, ink, 3);
+                snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), " +%d", n - 1);
+            label(c, kStripX + kStripW + 16, cy, buf, x.muted ? kMuted : kSoft, kRowText);
         }
+    }
+}
+
+void Ui::drawRow(Canvas& c, int col, int i, int x0, int w)
+{
+    char buf[64];
+    const bool editing = held[static_cast<int>(Button::a)];
+    const Row& r = rowAt(col, i);
+    const int top = kPanelY + kPanelPad + i * kPanelLine;
+    const int cy = top + kPanelLine / 2;
+    const bool here = col == column && i == row[col];
+    if (here)
+        c.rect(x0 + 8, top, w - 16, kPanelLine, kAccent, 8, editing ? 64 : 34);
+
+    const int lw = label(c, x0 + 24, cy, r.label, here ? kAccent : kDim, kRowText, here ? Weight::bold : Weight::regular);
+    int v = r.get(*this);
+    if (here && pending && pendingRow == &r)
+        v = pendingValue;
+    if (rowHi(*this, r) < r.lo)
+        snprintf(buf, sizeof(buf), "-");
+    else
+        r.fmt(*this, v, buf, sizeof(buf));
+
+    // The value at the right; while editing, between arrows.
+    int right = x0 + w - 24;
+    const uint32_t ink = here && editing ? kHead : kText;
+    if (here && editing)
+    {
+        c.playSign(right - 10, cy - 5, 10, kAccent);
+        right -= 22;
+    }
+    fit(c, buf, right - (x0 + 24 + lw + 24) - (here && editing ? 22 : 0), kRowText, Weight::bold);
+    const int vw = label(c, right, cy, buf, ink, kRowText, Weight::bold, Align::right);
+    if (here && editing)
+    {
+        c.playSign(right - vw - 22, cy - 5, 10, kAccent, true);
     }
 }
 
 void Ui::drawPanel(Canvas& c)
 {
-    char buf[64], label[24];
-    const bool editing = held[static_cast<int>(Button::a)];
-    for (int col = 0; col < 2; col++)
-    {
-        const int x0 = col == 0 ? kLeftX : kRightX;
-        const int labelChars = col == 0 ? kLeftLabel : kRightLabel;
-        const int valueChars = col == 0 ? 13 : 8;
-        const int width = (labelChars + valueChars + 1) * kChar - 16;
-        if (col == 1)
-            c.rect(kRightX - 16, kPanelY - 6, 2, rowCount(0) * kPanelLine, kFaint);
-        for (int i = 0; i < rowCount(col); i++)
-        {
-            const Row& r = rowAt(col, i);
-            const int y = kPanelY + i * kPanelLine;
-            const bool here = col == column && i == row[col];
-            if (here)
-                c.rect(x0 - 8, y - 1, width + 16, kPanelLine, kCursor);
-            snprintf(label, sizeof(label), "%s", r.label);
-            c.text(x0, y, label, here ? kAccent : kDim, kScale);
-            int v = r.get(*this);
-            if (here && pending && pendingRow == &r)
-                v = pendingValue;
-            const int hi = rowHi(*this, r);
-            if (hi < r.lo)
-                snprintf(buf, sizeof(buf), "-");
-            else
-                r.fmt(*this, v, buf, sizeof(buf));
-            buf[valueChars] = 0;
-            c.text(x0 + labelChars * kChar, y, buf, here && editing ? kAccent : kText, kScale);
-        }
-    }
+    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    c.rect(kLeftX, kPanelY, kLeftW, h, kCard, 16);
+    c.rect(kRightX, kPanelY, kRightW, h, kCard, 16);
+    for (int i = 0; i < rowCount(0); i++)
+        drawRow(c, 0, i, kLeftX, kLeftW);
+    for (int i = 0; i < rowCount(1); i++)
+        drawRow(c, 1, i, kRightX, kRightW);
 }
 
 void Ui::drawFooter(Canvas& c)
 {
-    c.rect(0, kFooterY - 8, kWidth, 1, kFaint);
+    const int cy = kFooterMid;
     if (buttonTest)
     {
         static const char* const names[] = {"Up", "Down", "Left", "Right", "A", "B", "C", "X", "Y", "Z",
@@ -684,10 +753,25 @@ void Ui::drawFooter(Canvas& c)
         char buf[96];
         snprintf(buf, sizeof(buf), "%s -> %s", lastRaw.empty() ? "press a button" : lastRaw.c_str(),
                  names[static_cast<int>(lastButton)]);
-        c.text(kLeftX, kFooterY, buf, kAccent, 3);
+        label(c, kMargin + 8, cy, buf, kAccent, kBody);
+        return;
     }
-    else if (now < messageUntil)
-        c.text(kLeftX, kFooterY, message.c_str(), kPulse, 3);
-    else
-        c.text(kLeftX, kFooterY, "A+pad edit L1/R1 ch B mute X on C prog START play", kDim, 3);
+    if (now < messageUntil)
+    {
+        label(c, kMargin + 8, cy, message.c_str(), kPulse, 22);
+        return;
+    }
+
+    // The buttons, as keycaps.
+    static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"B", "mute"},
+                                           {"X", "on / off"},  {"C", "progression"}, {"Start", "play"}};
+    int x = kMargin + 8;
+    for (const auto& h : hints)
+    {
+        const int kw = c.textWidth(h[0], 17, Weight::bold) + 20;
+        c.rect(x, cy - 14, kw < 30 ? 30 : kw, 28, kFaint, 8);
+        label(c, x + (kw < 30 ? 30 : kw) / 2, cy, h[0], kText, 17, Weight::bold, Align::center);
+        x += (kw < 30 ? 30 : kw) + 10;
+        x += label(c, x, cy, h[1], kDim, kSmall) + 28;
+    }
 }

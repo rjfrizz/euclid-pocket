@@ -31,13 +31,25 @@ enum class Button : uint8_t
     count
 };
 
+enum class Weight : uint8_t
+{
+    regular,
+    bold
+};
+
 class Canvas
 {
   public:
     virtual ~Canvas() = default;
-    virtual void rect(int x, int y, int w, int h, uint32_t rgb) = 0;
-    // 8x8 characters, each pixel `scale` square.
-    virtual void text(int x, int y, const char* s, uint32_t rgb, int scale) = 0;
+    // Filled, its corners rounded to `radius`, drawn at `alpha` (0-255) over
+    // what's there.
+    virtual void rect(int x, int y, int w, int h, uint32_t rgb, int radius = 0, int alpha = 255) = 0;
+    // The play sign: a triangle pointing right (or left) in a size x size square.
+    virtual void playSign(int x, int y, int size, uint32_t rgb, bool left = false) = 0;
+    // Text starting at x on the baseline y, `size` pixels to the em. Returns
+    // its width.
+    virtual int text(int x, int y, const char* s, uint32_t rgb, int size, Weight w = Weight::regular) = 0;
+    virtual int textWidth(const char* s, int size, Weight w = Weight::regular) = 0;
 };
 
 class Ui
@@ -105,6 +117,7 @@ class Ui
     void drawChannels(Canvas& c);
     void drawPanel(Canvas& c);
     void drawFooter(Canvas& c);
+    void drawRow(Canvas& c, int col, int i, int x0, int w);
 
   public:
     // For the rows' callbacks.

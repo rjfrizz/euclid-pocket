@@ -13,7 +13,7 @@ CXXFLAGS ?= -O2 -g
 CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -Iexternal -I$(ENGINE) $(shell $(SDL2_CONFIG) --cflags)
 LDLIBS += $(shell $(SDL2_CONFIG) --libs)
 
-SRC = src/main_sdl.cpp src/ui.cpp src/player.cpp src/sound.cpp src/tsf_impl.cpp \
+SRC = src/main_sdl.cpp src/sdl_canvas.cpp src/ui.cpp src/player.cpp src/sound.cpp src/tsf_impl.cpp \
       $(ENGINE)/euclid/euclidEngine.cpp $(ENGINE)/euclid/euclidSets.cpp
 OBJ = $(patsubst %.cpp,build/%.o,$(notdir $(SRC)))
 
