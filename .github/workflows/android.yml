@@ -1,4 +1,5 @@
-# Builds the Android APK (download it from the run's Artifacts).
+# Builds the Android APK: every push as a run artifact, and pushes to main
+# also as a GitHub release (build-<run number>), which Obtainium follows.
 name: Android APK
 
 on:
@@ -8,6 +9,8 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the releases
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,9 +44,22 @@ jobs:
 
       - name: Build
         working-directory: euclid-pocket/android
-        run: gradle assembleDebug --no-daemon
+        run: |
+          gradle assembleDebug --no-daemon -PbuildNumber=${{ github.run_number }}
+          cp app/build/outputs/apk/debug/*.apk euclid-pocket-0.1.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: euclid-pocket-apk
-          path: euclid-pocket/android/app/build/outputs/apk/debug/*.apk
+          path: euclid-pocket/android/euclid-pocket-0.1.${{ github.run_number }}.apk
+
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        working-directory: euclid-pocket/android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" "euclid-pocket-0.1.${{ github.run_number }}.apk" \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "EUCLID Pocket 0.1.${{ github.run_number }}" \
+            --notes "$(git log -1 --format=%B "${{ github.sha }}" | grep -v '^Co-Authored-By:')"

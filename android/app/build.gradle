@@ -5,6 +5,8 @@ apply plugin: 'com.android.application'
 
 def sdlDir = project.findProperty('sdlDir') ?: "${rootDir}/../external/SDL2"
 def engineDir = project.findProperty('engineDir') ?: "${rootDir}/../../tracker-custom/core/source"
+// The CI run number (-PbuildNumber=...), so each build is a newer version.
+def buildNumber = (project.findProperty('buildNumber') ?: '1') as Integer
 
 android {
     namespace 'com.rjfrizz.euclidpocket'
@@ -15,8 +17,8 @@ android {
         applicationId 'com.rjfrizz.euclidpocket'
         minSdk 26 // AAudio
         targetSdk 34
-        versionCode 1
-        versionName '0.1'
+        versionCode buildNumber
+        versionName "0.1.${buildNumber}"
         externalNativeBuild {
             cmake {
                 arguments "-DSDL2_SRC=${sdlDir}", "-DENGINE_DIR=${engineDir}", '-DANDROID_STL=c++_shared'

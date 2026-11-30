@@ -46,9 +46,14 @@ Or with SDL2 built from its source (`./configure --prefix=<this folder>/external
 
 GitHub Actions builds the APK on every push (`.github/workflows/android.yml`:
 SDL2 2.30.9 from source, the engine from tracker-euclid's `generative`
-branch). Download `euclid-pocket-apk` from the run's Artifacts, unzip it,
-copy the `.apk` to the handheld and open it (allow installing from this
-source when asked). Every build is signed with the same key
+branch). Each push to `main` is also published as a release (`build-<run>`,
+version `0.1.<run>`) with the `.apk` attached.
+
+**With [Obtainium](https://github.com/ImranR98/Obtainium)**: add the app
+from `https://github.com/rjfrizz/euclid-pocket`, and it installs and updates
+from the releases. **By hand**: download the `.apk` from the latest release
+(or `euclid-pocket-apk` from any run's Artifacts, for a branch), copy it to
+the handheld and open it (allow installing from this source when asked). Every build is signed with the same key
 (`android/signing/pocket.p12`), so a new one installs over the last.
 
 On first start it asks for **All files access**: allow it, then start the
