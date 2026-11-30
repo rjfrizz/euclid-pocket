@@ -1,0 +1,49 @@
+# Builds the Android APK (download it from the run's Artifacts).
+name: Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: euclid-pocket
+
+      # The engine, from tracker-euclid.
+      - uses: actions/checkout@v4
+        with:
+          repository: rjfrizz/tracker-euclid
+          ref: generative
+          path: tracker-custom
+          sparse-checkout: core/source
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: NDK and CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+
+      - name: SDL2 source
+        run: |
+          mkdir -p euclid-pocket/external/SDL2
+          curl -sSfL https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz \
+            | tar xz --strip-components=1 -C euclid-pocket/external/SDL2
+
+      - name: Build
+        working-directory: euclid-pocket/android
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: euclid-pocket-apk
+          path: euclid-pocket/android/app/build/outputs/apk/debug/*.apk

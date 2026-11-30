@@ -1,0 +1,2 @@
+rootProject.name = 'EUCLID Pocket'
+include ':app'

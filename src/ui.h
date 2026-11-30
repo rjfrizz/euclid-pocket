@@ -1,0 +1,121 @@
+#pragma once
+
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+// The screen and the buttons, with no platform code: the SDL front end turns
+// keys and gamepad buttons into Button presses and draws through Canvas.
+//
+// Laid out for the Retroid Pocket Classic: 1240 x 1080, a D-pad, A B C on the
+// bottom row and X Y Z above, L1 L2 R1 R2, Start and Select.
+
+enum class Button : uint8_t
+{
+    up,
+    down,
+    left,
+    right,
+    a,
+    b,
+    c,
+    x,
+    y,
+    z,
+    l1,
+    r1,
+    l2,
+    r2,
+    start,
+    select,
+    count
+};
+
+class Canvas
+{
+  public:
+    virtual ~Canvas() = default;
+    virtual void rect(int x, int y, int w, int h, uint32_t rgb) = 0;
+    // 8x8 characters, each pixel `scale` square.
+    virtual void text(int x, int y, const char* s, uint32_t rgb, int scale) = 0;
+};
+
+class Ui
+{
+  public:
+    static constexpr int kWidth = 1240;
+    static constexpr int kHeight = 1080;
+
+    // dataDir holds sets/ (.eus, the Tracker's set files) and sounds/ (.sf2).
+    void init(const std::string& dataDir);
+    void shutdown(); // saves the state
+
+    void press(Button b);
+    void release(Button b);
+    void update(uint32_t ms); // button repeat
+    void draw(Canvas& c);
+
+    bool quitRequested() const { return quit; }
+
+    // The last raw key or button event, for the button test (Select + Y).
+    void rawInput(const char* text) { lastRaw = text; }
+
+  public:
+    struct Row;
+
+  private:
+    std::string dir;
+    int channel = 0;
+    int column = 0; // 0: the channel's settings, 1: global
+    int row[2] = {0, 0};
+    bool held[static_cast<int>(Button::count)] = {};
+    uint32_t heldMs[static_cast<int>(Button::count)] = {};
+    uint32_t nextRepeat[static_cast<int>(Button::count)] = {};
+    uint32_t now = 0;
+    bool quit = false;
+
+    std::vector<std::string> sets;  // file names in sets/
+    std::vector<std::string> fonts; // file names in sounds/; index 0 = built-in
+    int setIndex = -1;
+    int fontIndex = 0;
+    int progIndex = 0;
+
+    // Set and Font rows: A + D-pad picks, letting go of A loads it.
+    bool pending = false;
+    int pendingValue = 0;
+    const Row* pendingRow = nullptr;
+
+    bool buttonTest = false;
+    std::string lastRaw;
+    Button lastButton = Button::count;
+
+    std::string message;
+    uint32_t messageUntil = 0;
+
+    void act(Button b, bool repeat);
+    void adjust(int delta, bool coarse);
+    void say(const std::string& s);
+    void scanFiles();
+    void loadSet(int index);
+    void loadFont(int index);
+    void saveState();
+    void loadState();
+
+    void drawHeader(Canvas& c);
+    void drawChannels(Canvas& c);
+    void drawPanel(Canvas& c);
+    void drawFooter(Canvas& c);
+
+  public:
+    // For the rows' callbacks.
+    int selectedChannel() const { return channel; }
+    int& progressionIndex() { return progIndex; }
+    int& setFile() { return setIndex; }
+    int& fontFile() { return fontIndex; }
+    int setCount() const { return static_cast<int>(sets.size()); }
+    int fontCount() const { return static_cast<int>(fonts.size()); }
+    const std::string& setName(int i) const { return sets[i]; }
+    const std::string& fontName(int i) const { return fonts[i]; }
+    void chooseSet(int i) { loadSet(i); }
+    void chooseFont(int i) { loadFont(i); }
+};

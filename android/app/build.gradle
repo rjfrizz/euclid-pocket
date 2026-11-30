@@ -1,0 +1,57 @@
+// EUCLID Pocket for Android. The native code is SDL2 (from source, sdlDir),
+// the app's src/ and the engine from tracker-euclid (engineDir).
+//   gradle assembleDebug -PsdlDir=... -PengineDir=...
+apply plugin: 'com.android.application'
+
+def sdlDir = project.findProperty('sdlDir') ?: "${rootDir}/../external/SDL2"
+def engineDir = project.findProperty('engineDir') ?: "${rootDir}/../../tracker-custom/core/source"
+
+android {
+    namespace 'com.rjfrizz.euclidpocket'
+    compileSdk 34
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'com.rjfrizz.euclidpocket'
+        minSdk 26 // AAudio
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+        externalNativeBuild {
+            cmake {
+                arguments "-DSDL2_SRC=${sdlDir}", "-DENGINE_DIR=${engineDir}", '-DANDROID_STL=c++_shared'
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+
+    // One fixed key, so each new build installs over the last.
+    signingConfigs {
+        pocket {
+            storeFile file('../signing/pocket.p12')
+            storeType 'pkcs12'
+            storePassword 'android'
+            keyAlias 'pocket'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.pocket }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.pocket
+        }
+    }
+
+    sourceSets.main {
+        java.srcDirs += ["${sdlDir}/android-project/app/src/main/java"]
+        assets.srcDirs = ["${rootDir}/../assets"]
+    }
+    externalNativeBuild {
+        cmake {
+            path 'CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+    lint { abortOnError false }
+}

@@ -1,0 +1,37 @@
+# EUCLID Pocket, the desktop build (macOS, Linux): needs SDL2 (brew install sdl2).
+#   make         build ./euclid-pocket
+#   make run     build and run it here (sets/ and sounds/ in this folder)
+#
+# The sequencing engine is shared with the Tracker firmware: ENGINE points at
+# tracker-euclid's core/source.
+
+ENGINE ?= ../tracker-custom/core/source
+CXX ?= c++
+CXXFLAGS ?= -O2 -g
+CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -Iexternal -I$(ENGINE) $(shell sdl2-config --cflags)
+LDLIBS += $(shell sdl2-config --libs)
+
+SRC = src/main_sdl.cpp src/ui.cpp src/player.cpp src/sound.cpp src/tsf_impl.cpp \
+      $(ENGINE)/euclid/euclidEngine.cpp $(ENGINE)/euclid/euclidSets.cpp
+OBJ = $(patsubst %.cpp,build/%.o,$(notdir $(SRC)))
+
+vpath %.cpp src $(ENGINE)/euclid
+
+euclid-pocket: $(OBJ)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJ) $(LDLIBS)
+
+build/%.o: %.cpp | build
+	$(CXX) $(CXXFLAGS) -MMD -c -o $@ $<
+
+build:
+	mkdir -p build
+
+run: euclid-pocket
+	./euclid-pocket .
+
+clean:
+	rm -rf build euclid-pocket
+
+-include $(OBJ:.o=.d)
+
+.PHONY: run clean

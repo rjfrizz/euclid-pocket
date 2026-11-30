@@ -1,0 +1,98 @@
+# EUCLID Pocket
+
+The EUCLID generative Euclidean sequencer, running on its own with built-in
+sounds, for an Android handheld (the Retroid Pocket Classic: 1240 x 1080, a
+D-pad, A B C / X Y Z, L1 L2 R1 R2). It's developed and run on a Mac too.
+
+The sequencing engine is the Tracker's: `euclidEngine` and `euclidSets` from
+[tracker-euclid](https://github.com/rjfrizz/tracker-euclid), compiled
+unchanged. Rhythms, chords, spread, progressions and set files are the same,
+so a Tracker set (`Sets/*.eus`) plays here.
+
+## Sound
+
+- **SoundFonts** (`.sf2`, played with [TinySoundFont](https://github.com/schellingb/TinySoundFont)):
+  put them in `sounds/`. Each of the engine's MIDI channels 1-16 is a *part*
+  playing one preset of the SoundFont, like a multitimbral GM module; a
+  channel's **Sound** row picks its part's preset. Sampler-output channels
+  ("Mono") pick a preset per channel instead, one note at a time.
+- **Built-in FM piano** when there's no SoundFont, so there's always a sound.
+
+`assets/sounds/florestan-subset.sf2` (from TinySoundFont's examples) is only
+for testing; it's copied into `sounds/` on first run, with
+`assets/sets/tracker-current.eus`. For piano, try a free piano or GM SoundFont, such as GeneralUser GS
+or a Salamander Grand Piano conversion.
+
+## Building on the Mac
+
+    brew install sdl2
+    make run
+
+`make` points at the engine in `../tracker-custom/core/source`
+(`make ENGINE=...` for elsewhere).
+
+`tools/render.cpp` renders a set to a WAV with no screen or audio device:
+
+    c++ -std=c++17 -O2 -Isrc -Iexternal -I../tracker-custom/core/source tools/render.cpp \
+        src/player.cpp src/sound.cpp src/tsf_impl.cpp \
+        ../tracker-custom/core/source/euclid/euclidEngine.cpp \
+        ../tracker-custom/core/source/euclid/euclidSets.cpp -o build/render
+    build/render sets/tracker-current.eus sounds/florestan-subset.sf2 8 out.wav 100
+
+## Android (Retroid Pocket)
+
+GitHub Actions builds the APK on every push (`.github/workflows/android.yml`:
+SDL2 2.30.9 from source, the engine from tracker-euclid's `generative`
+branch). Download `euclid-pocket-apk` from the run's Artifacts, unzip it,
+copy the `.apk` to the handheld and open it (allow installing from this
+source when asked). Every build is signed with the same key
+(`android/signing/pocket.p12`), so a new one installs over the last.
+
+On first start it asks for **All files access**: allow it, then start the
+app again. Its files are then in **EUCLID Pocket/** on the internal storage
+(`sets/`, `sounds/`), reachable by USB or any file manager. Without it they're
+in `Android/data/com.rjfrizz.euclidpocket/files/`. The folder shows at the
+bottom of the screen when the app starts.
+
+To build locally instead: JDK 17, the Android SDK with NDK 27.2.12479018 and
+CMake 3.22.1, SDL2's source in `external/SDL2`, then `gradle assembleDebug`
+in `android/`.
+
+**Button test:** Select + Y shows what each button sends (and what it's
+taken as) at the bottom of the screen, for checking the mapping.
+
+## Buttons
+
+| Handheld | Mac key | |
+|---|---|---|
+| D-pad | arrows | move between settings; left/right swaps the channel and global columns |
+| A held + D-pad | Z + arrows | change the setting: left/right by 1, up/down by more |
+| B | X | mute the channel |
+| C | C | progression on/off (the Prog row's), at the launch point |
+| X | A | channel on/off |
+| L1 / R1 | Q / E | previous / next channel |
+| Start | Return | play / stop |
+| Select + Start | Tab + Return | quit (saves) |
+
+Y, Z, L2 and R2 are free for the pages to come. On the **Set** and **Font**
+rows, A + D-pad picks a file and letting go of A loads it (a set while
+playing starts at the launch point).
+
+Edits are heard straight away (rhythm and key changes at the launch point,
+as on the Tracker with Shift held).
+
+## Files
+
+- `sets/` - set files (`.eus`). `pocket.eus` is saved on quit (and when
+  Android puts the app in the background) and loaded at start.
+- `sounds/` - SoundFonts.
+- `pocket.cfg` - tempo, the SoundFont, each part's preset.
+
+## Plan
+
+1. Mac: engine + SoundFont piano + a first screen. *(done)*
+2. More of the Tracker's pages: SEQ note entry, modulators, Shift lanes, the
+   Perform page (Freeze, chord and mode tools), scenes and chains.
+3. Android: an APK for the Retroid. *(first build: SDL's AAudio output;
+   latency and the button mapping to check on the device, Oboe if needed)*
+4. USB MIDI out to hardware, a simple synth of its own.
