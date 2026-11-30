@@ -53,8 +53,11 @@ version `0.1.<run>`) with the `.apk` attached.
 from `https://github.com/rjfrizz/euclid-pocket`, and it installs and updates
 from the releases. **By hand**: download the `.apk` from the latest release
 (or `euclid-pocket-apk` from any run's Artifacts, for a branch), copy it to
-the handheld and open it (allow installing from this source when asked). Every build is signed with the same key
-(`android/signing/pocket.p12`), so a new one installs over the last.
+the handheld and open it (allow installing from this source when asked). CI signs every build with the same release
+key (kept in the repo's Actions secrets `POCKET_KEYSTORE_BASE64` and
+`POCKET_KEYSTORE_PASSWORD`, not in the repo), so a new one installs over
+the last. Local builds use Android's debug key, so they won't install over a
+CI build.
 
 On first start it asks for **All files access**: allow it, then start the
 app again. Its files are then in **EUCLID Pocket/** on the internal storage

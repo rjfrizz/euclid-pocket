@@ -27,21 +27,31 @@ android {
         }
     }
 
-    // One fixed key, so each new build installs over the last.
+    // One fixed key, so each new build installs over the last: the release
+    // key when CI provides it (POCKET_KEYSTORE, a path, and
+    // POCKET_KEYSTORE_PASSWORD, from the repo's secrets); local builds use
+    // Android's debug key.
+    def keystore = System.getenv('POCKET_KEYSTORE')
     signingConfigs {
-        pocket {
-            storeFile file('../signing/pocket.p12')
-            storeType 'pkcs12'
-            storePassword 'android'
-            keyAlias 'pocket'
-            keyPassword 'android'
+        if (keystore) {
+            pocket {
+                storeFile file(keystore)
+                storeType 'pkcs12'
+                storePassword System.getenv('POCKET_KEYSTORE_PASSWORD')
+                keyAlias 'pocket'
+                keyPassword System.getenv('POCKET_KEYSTORE_PASSWORD')
+            }
         }
     }
     buildTypes {
-        debug { signingConfig signingConfigs.pocket }
+        debug {
+            if (keystore)
+                signingConfig signingConfigs.pocket
+        }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.pocket
+            if (keystore)
+                signingConfig signingConfigs.pocket
         }
     }
 
