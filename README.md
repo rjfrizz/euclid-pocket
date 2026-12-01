@@ -16,7 +16,15 @@ so a Tracker set (`Sets/*.eus`) plays here.
   playing one preset of the SoundFont, like a multitimbral GM module; a
   channel's **Sound** row picks its part's preset. Sampler-output channels
   ("Mono") pick a preset per channel instead, one note at a time.
-- **Built-in FM piano** when there's no SoundFont, so there's always a sound.
+- **The synth** (built in; listed after the SoundFont's presets): about 30
+  presets to start from. Keys and mallets (FM Piano, E-Piano, Bell, Glass,
+  Marimba, Kalimba, Clav, Organ), plucks, basses (Sub, Saw, Acid, Reese, FM),
+  leads, pads (Warm, String, Glass, Air, Drone) and drums (Kick, Snare,
+  Closed and Open Hat, Clap, Tom, Rim, Zap: the same pitch whatever the note).
+  Each part plays its own copy, which the **Synth** page edits: two
+  oscillators (sine, triangle, saw, square; FM from B to A; a detuned twin),
+  noise, a pitch envelope, a resonant low / band / high pass filter with its
+  own envelope, an amp envelope and an LFO. Edits are saved with the set.
 - **Samples** (`.wav`, 16/24/32-bit or float, mono or stereo, any rate): put
   them in `samples/`, in folders. They're listed after the SoundFont's
   presets in the **Sound** row, and load when the app starts.
@@ -122,7 +130,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Y held | S | **Freeze**: everything holds, notes ringing; left / right slides them toward the next notes; let go to carry on (while playing) |
 | Z held | D | **Flip**: every channel plays one mode (Arp, Walk, Scale...); left / right picks it |
 | L1 / R1 | Q / E | previous / next channel |
-| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer |
+| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
@@ -155,6 +163,10 @@ lane on or off.
 **Mixer** has a strip for each channel (its part's, or its Mono output's;
 channels sharing a part share one), then **Effects** at the right: left /
 right moves along them, up / down through the settings.
+
+**Synth** edits the channel's synth sound (when its Sound is one of the
+synth's): four cards, left / right between them, A + D-pad to change a
+setting, A + B back to the preset.
 
 Edits are heard straight away (rhythm and key changes at the launch point,
 as on the Tracker with Shift held).
@@ -193,4 +205,4 @@ the project; here it's the part's sound in this list.
 3. Android: an APK for the Retroid. *(first build: SDL's AAudio output;
    latency and the button mapping to check on the device, Oboe if needed)*
 4. MIDI out (USB, Bluetooth) *(done)*, samples *(done)*, a mixer with effects
-   *(done)*; next: a synth of its own, MIDI in (sync to a clock).
+   *(done)*, a synth of its own *(done)*; next: MIDI in (sync to a clock).

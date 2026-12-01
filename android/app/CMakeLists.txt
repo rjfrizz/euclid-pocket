@@ -22,6 +22,7 @@ add_library(main SHARED
     ${POCKET}/src/fx.cpp
     ${POCKET}/src/samples.cpp
     ${POCKET}/src/midi.cpp
+    ${POCKET}/src/synth.cpp
     ${POCKET}/src/tsf_impl.cpp
     ${ENGINE_DIR}/euclid/euclidEngine.cpp
     ${ENGINE_DIR}/euclid/euclidSets.cpp)

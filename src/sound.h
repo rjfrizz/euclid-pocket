@@ -2,6 +2,7 @@
 
 #include "fx.h"
 #include "samples.h"
+#include "synth.h"
 
 #include <stdint.h>
 #include <string>
@@ -11,10 +12,11 @@ struct tsf;
 
 // The instruments and the mixer.
 //
-// Sounds: a SoundFont's presets (any .sf2, played with TinySoundFont) or,
-// with none loaded, a small built-in FM piano; then the sample instruments
-// from samples/ (see samples.h). One list, so a part or a Mono channel picks
-// a sound by its index in it.
+// Sounds: a SoundFont's presets (any .sf2, played with TinySoundFont), the
+// built-in synth's presets (synth.h), then the sample instruments from
+// samples/ (samples.h). One list, so a part or a Mono channel picks a sound
+// by its index in it. A part playing a synth preset plays its own copy of
+// it, which the Synth page edits.
 //
 // Strips: parts 0-15 are the engine's MIDI channels 1-16, each playing one
 // sound, as a multitimbral module would; strips 16-23 are the engine's
@@ -68,7 +70,8 @@ class Sound
     Sound();
     ~Sound();
 
-    // Replaces the SoundFont (nullptr or a bad file: the built-in synth).
+    // Replaces the SoundFont (nullptr or a bad file: none, so the list
+    // starts with the synth's presets).
     // Call with the player's lock held. Keeps each part's preset number.
     bool load(const char* path);
     bool hasSoundFont() const { return font != nullptr; }
@@ -82,15 +85,24 @@ class Sound
     void setSampleRate(int rate);
     void setTempo(float bpm) { tempo = bpm; }
 
-    // The sounds: the SoundFont's presets (or the FM piano), then samples.
+    // The sounds: the SoundFont's presets, the synth's, then samples.
     int presetCount() const;
     const char* presetName(int index) const;
-    bool presetIsSample(int index) const { return index >= fontCount(); }
+    int firstSynth() const { return fontCount(); }
+    int firstSample() const { return fontCount() + synth::presetCount(); }
     int partPreset(int part) const;
     void setPartPreset(int part, int index);
     // A part's sample instrument by name, for saving ("" for a preset).
     std::string partSampleName(int part) const;
     bool setPartSampleByName(int part, const std::string& name);
+
+    // The synth patch a strip plays (a part's own copy, or a Mono output's
+    // last), or nullptr if it isn't playing the synth. Edit it with the
+    // lock held.
+    synth::Patch* stripPatch(int strip);
+    int stripSynthPreset(int strip) const { return synthPreset[strip]; }
+    bool patchEdited(int strip) const;
+    void resetPatch(int strip); // back to its preset
 
     Mix& mix(int strip) { return mixes[strip]; }
     Fx& fx() { return effects; }
@@ -122,7 +134,10 @@ class Sound
     int sampleRate = 48000;
     float tempo = 100;
     int fontPreset[kParts] = {};
-    int partSample[kParts];  // a sample instrument, or -1 for the preset
+    int partSample[kParts];  // a sample instrument, or -1
+    int synthPreset[kStrips]; // the synth preset a strip plays, or -1
+    synth::Patch patches[kStrips];
+    synth::Engine synths;
     int samplerNote[kSamplerParts];
     std::vector<SampleInstrument> samples;
 
@@ -140,21 +155,8 @@ class Sound
     void renderBlock(float* out, int frames);
     void stopStrip(int s);
 
-    // Built-in FM piano.
-    struct Voice
-    {
-        bool on = false;
-        bool held = false;
-        int part = 0, note = 0;
-        float freq = 0, phase = 0, modPhase = 0;
-        float amp = 0, level = 0, index = 0, age = 0;
-    };
-    static constexpr int kVoices = 24;
-    Voice voices[kVoices];
     float partBend[kStrips];
-    void fmOn(int part, int note, int velocity);
-    void fmOff(int part, int note);
-    void fmRender(int part, float* out, int frames);
+    void loadSynth(int strip, int preset);
 
     // Sample voices.
     struct SampleVoice

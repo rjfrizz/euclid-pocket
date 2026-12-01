@@ -4,6 +4,7 @@
 #include "midi.h"
 #include "player.h"
 #include "scales.h"
+#include "synth.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -236,7 +237,7 @@ const Row kGlobalRows[] = {
     {"Font", [](Ui& u) { return u.fontFile(); }, [](Ui& u, int v) { u.chooseFont(v); },
      [](Ui& u, int v, char* o, size_t n) {
          if (v <= 0 || v >= u.fontCount())
-             copyText(o, n, "Built-in");
+             copyText(o, n, "None");
          else
              copyText(o, n, fs::path(u.fontName(v)).stem().string().c_str());
      },
@@ -550,6 +551,30 @@ const Row kFxRows[] = {
 };
 constexpr int kFxRowCount = sizeof(kFxRows) / sizeof(kFxRows[0]);
 
+// The Synth page's columns of the patch's settings (synth.h).
+struct SynthColumn
+{
+    const char* title;
+    int count;
+    int params[11];
+};
+const SynthColumn kSynthColumns[] = {
+    {"Oscillators",
+     11,
+     {synth::kWaveA, synth::kLevelA, synth::kWaveB, synth::kPitchB, synth::kFineB, synth::kLevelB, synth::kFm,
+      synth::kFmEnv, synth::kNoise, synth::kDetune, synth::kWidth}},
+    {"Pitch and filter",
+     9,
+     {synth::kTune, synth::kKeys, synth::kPitchEnv, synth::kPitchDecay, synth::kFilterType, synth::kCutoff,
+      synth::kResonance, synth::kFilterEnv, synth::kKeyTrack}},
+    {"Envelopes",
+     8,
+     {synth::kAttack, synth::kDecay, synth::kSustain, synth::kRelease, synth::kAttack2, synth::kDecay2,
+      synth::kSustain2, synth::kRelease2}},
+    {"LFO and level", 4, {synth::kLfoRate, synth::kVibrato, synth::kLfoFilter, synth::kLevel}},
+};
+constexpr int kSynthColumnCount = sizeof(kSynthColumns) / sizeof(kSynthColumns[0]);
+
 const Row& rowAt(int column, int index) { return column == 0 ? kChannelRows[index] : kGlobalRows[index]; }
 int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount; }
 int rowHi(Ui& u, const Row& r) { return r.hiFn ? r.hiFn(u) : r.hi; }
@@ -619,6 +644,8 @@ struct Config
     int prog = -1;
     int parts[Sound::kParts];
     std::string partSamples[Sound::kParts];
+    std::string synthNames[Sound::kParts]; // a synth preset, and its settings
+    std::vector<int> synthValues[Sound::kParts];
     bool hasMix[Sound::kStrips] = {};
     Sound::Mix mix[Sound::kStrips];
     bool hasFx = false;
@@ -670,6 +697,20 @@ Config readConfig(const fs::path& path)
             else
                 c.partSamples[p] = restOf(l);
         }
+        else if (k == "synth")
+        {
+            int p = -1, n = 0;
+            l >> p >> n;
+            if (p < 0 || p >= Sound::kParts || n < 0 || n > 256)
+                continue;
+            std::vector<int> v(n);
+            for (int& x : v)
+                l >> x;
+            if (!l)
+                continue;
+            c.synthValues[p] = v;
+            c.synthNames[p] = restOf(l);
+        }
         else if (k == "mix")
         {
             int s = -1;
@@ -711,10 +752,18 @@ void writeConfig(Ui& u, std::ostream& c)
     for (int p = 0; p < Sound::kParts; p++)
     {
         const std::string sample = snd.partSampleName(p);
-        if (sample.empty())
-            c << "part " << p << " " << snd.partPreset(p) << "\n";
-        else
+        const synth::Patch* patch = snd.stripPatch(p);
+        if (!sample.empty())
             c << "partsample " << p << " " << sample << "\n";
+        else if (patch)
+        {
+            c << "synth " << p << " " << synth::kParamCount;
+            for (int v : patch->v)
+                c << " " << v;
+            c << " " << synth::preset(snd.stripSynthPreset(p)).name << "\n";
+        }
+        else
+            c << "part " << p << " " << snd.partPreset(p) << "\n";
     }
     for (int s = 0; s < Sound::kStrips; s++)
     {
@@ -748,6 +797,19 @@ void applyConfig(Ui& u, const Config& c)
     for (int p = 0; p < Sound::kParts; p++)
         if (!c.partSamples[p].empty())
             snd.setPartSampleByName(p, c.partSamples[p]);
+        else if (!c.synthNames[p].empty())
+        {
+            // The preset by name, then its settings as they were saved.
+            const int i = synth::presetByName(c.synthNames[p].c_str());
+            snd.setPartPreset(p, snd.firstSynth() + (i < 0 ? 0 : i));
+            synth::Patch* patch = snd.stripPatch(p);
+            for (size_t k = 0; patch && k < c.synthValues[p].size() && k < synth::kParamCount; k++)
+            {
+                const synth::ParamInfo& info = synth::paramInfo(static_cast<int>(k));
+                const int v = c.synthValues[p][k];
+                patch->v[k] = static_cast<int16_t>(v < info.lo ? info.lo : (v > info.hi ? info.hi : v));
+            }
+        }
         else if (c.parts[p] >= 0)
             snd.setPartPreset(p, c.parts[p]);
     for (int s = 0; s < Sound::kStrips; s++)
@@ -864,7 +926,7 @@ void Ui::loadFont(int index)
     const bool ok = P().sound().load(index == 0 ? nullptr : path.c_str());
     P().unlock();
     fontIndex = ok ? index : 0;
-    say(ok ? "Sound: " + fonts[index] : (index == 0 ? "Built-in FM piano" : "Can't read " + fonts[index]));
+    say(ok ? "Sound: " + fonts[index] : (index == 0 ? "No SoundFont: the synth and samples" : "Can't read " + fonts[index]));
 }
 
 // The sounds and the mix, as text: pocket.cfg (with the MIDI device, for
@@ -872,6 +934,7 @@ void Ui::loadFont(int index)
 // the Tracker ignores it). The engine's settings are in the set itself.
 //   tempo 100            font NAME.sf2 (or -)     prog 3
 //   part P PRESET        partsample P NAME        (a part's sound)
+//   synth P COUNT V1..VCOUNT PRESETNAME            (a synth sound, as edited)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
 //   midi NAME            clock 0|1            perform FILL FLIPMODE
@@ -1028,6 +1091,21 @@ void Ui::update(uint32_t ms)
     }
 }
 
+void Ui::synthAdjust(int delta, bool coarse)
+{
+    const int param = kSynthColumns[synthCol].params[synthRow];
+    const synth::ParamInfo& info = synth::paramInfo(param);
+    P().lock();
+    synth::Patch* patch = P().sound().stripPatch(stripOf(channel));
+    if (patch)
+    {
+        int v = patch->v[param] + delta * (coarse ? info.coarse : 1);
+        v = v < info.lo ? info.lo : (v > info.hi ? info.hi : v);
+        patch->v[param] = static_cast<int16_t>(v);
+    }
+    P().unlock();
+}
+
 const Ui::Row* Ui::currentRow()
 {
     if (page == 1)
@@ -1075,6 +1153,11 @@ void Ui::snapModRow()
 
 void Ui::adjust(int delta, bool coarse)
 {
+    if (page == 4)
+    {
+        synthAdjust(delta, coarse);
+        return;
+    }
     const Row& r = *currentRow();
     const int hi = rowHi(*this, r);
     if (hi < r.lo)
@@ -1123,6 +1206,11 @@ void Ui::act(Button b, bool repeat)
                 else
                     moveRow(mixRow, kMixRows, kMixRowCount, -d);
             }
+            else if (page == 4)
+            {
+                const int n = kSynthColumns[synthCol].count;
+                synthRow = (synthRow - d + n) % n;
+            }
             else
             {
                 int& r = row[column];
@@ -1142,6 +1230,12 @@ void Ui::act(Button b, bool repeat)
             {
                 mod = (mod + d + kModsPerChannel) % kModsPerChannel;
                 snapModRow();
+            }
+            else if (page == 4)
+            {
+                synthCol = (synthCol + d + kSynthColumnCount) % kSynthColumnCount;
+                if (synthRow >= kSynthColumns[synthCol].count)
+                    synthRow = kSynthColumns[synthCol].count - 1;
             }
             else if (page == 3)
             {
@@ -1178,11 +1272,16 @@ void Ui::act(Button b, bool repeat)
             snapModRow();
             break;
         case Button::b:
-        {
-            const Expression x = E().getExpression(channel);
-            E().setMuted(channel, !x.muted);
+            if (page == 4 && editing)
+            {
+                P().lock();
+                P().sound().resetPatch(stripOf(channel));
+                P().unlock();
+                say("Back to the preset");
+                break;
+            }
+            E().setMuted(channel, !E().getExpression(channel).muted);
             break;
-        }
         case Button::c:
             if (E().isProgressing())
             {
@@ -1506,19 +1605,19 @@ void Ui::drawHeader(Canvas& c)
     const Key k = E().getActiveGlobalKey();
     x = 280;
     x += label(c, x, cy, rootName(k.root), kText, kBody, Weight::bold);
-    const int tabsX = 488, tabW = 88;
+    const int tabsX = 484, tabW = 74;
     snprintf(buf, sizeof(buf), "%s", scaleName(k.scale));
     fit(c, buf, tabsX - 20 - (x + 10), kBody);
     label(c, x + 10, cy, buf, kSoft, kBody);
 
     // The pages (L2 / R2).
-    static const char* const pages[kPages] = {"Settings", "Mods", "Lanes", "Mixer"};
+    static const char* const pages[kPages] = {"Settings", "Mods", "Lanes", "Mixer", "Synth"};
     c.rect(tabsX, by, kPages * tabW + 8, bs, kBg, 12);
     for (int i = 0; i < kPages; i++)
     {
         if (i == page)
             c.rect(tabsX + 4 + i * tabW, by + 4, tabW, bs - 8, kAccent, 9, 46);
-        label(c, tabsX + 4 + i * tabW + tabW / 2, cy, pages[i], i == page ? kAccent : kDim, 18, Weight::bold,
+        label(c, tabsX + 4 + i * tabW + tabW / 2, cy, pages[i], i == page ? kAccent : kDim, 16, Weight::bold,
               Align::center);
     }
 
@@ -1614,15 +1713,6 @@ void Ui::drawChannels(Canvas& c)
 void Ui::drawRow(Canvas& c, const Row& r, int x0, int top, int w, bool here)
 {
     char buf[64];
-    const bool editing = here && held[static_cast<int>(Button::a)];
-    const int cy = top + kPanelLine / 2;
-    const bool narrow = w < 400; // the modulators' cards
-    const int pad = narrow ? 18 : 24;
-    const int size = narrow ? 21 : kRowText;
-    if (here)
-        c.rect(x0 + 8, top, w - 16, kPanelLine, kAccent, 8, editing ? 64 : 34);
-
-    const int lw = label(c, x0 + pad, cy, r.label, here ? kAccent : kDim, size, here ? Weight::bold : Weight::regular);
     int v = r.get(*this);
     if (here && pending && pendingRow == &r)
         v = pendingValue;
@@ -1630,8 +1720,24 @@ void Ui::drawRow(Canvas& c, const Row& r, int x0, int top, int w, bool here)
         snprintf(buf, sizeof(buf), "-");
     else
         r.fmt(*this, v, buf, sizeof(buf));
+    drawCell(c, r.label, buf, x0, top, w, here);
+}
 
-    // The value at the right; while editing, between arrows.
+// A setting's line: its label at the left, its value at the right; picked,
+// it's lit, and while A is held its value sits between arrows.
+void Ui::drawCell(Canvas& c, const char* name, const char* value, int x0, int top, int w, bool here)
+{
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s", value);
+    const bool editing = here && held[static_cast<int>(Button::a)];
+    const int cy = top + kPanelLine / 2;
+    const bool narrow = w < 400; // the modulators', effects' and synth's cards
+    const int pad = narrow ? 18 : 24;
+    const int size = narrow ? 21 : kRowText;
+    if (here)
+        c.rect(x0 + 8, top, w - 16, kPanelLine, kAccent, 8, editing ? 64 : 34);
+
+    const int lw = label(c, x0 + pad, cy, name, here ? kAccent : kDim, size, here ? Weight::bold : Weight::regular);
     int right = x0 + w - pad;
     if (editing)
     {
@@ -1659,6 +1765,11 @@ void Ui::drawPanel(Canvas& c)
     if (page == 3)
     {
         drawMixer(c);
+        return;
+    }
+    if (page == 4)
+    {
+        drawSynth(c);
         return;
     }
     const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
@@ -1974,6 +2085,78 @@ void Ui::drawMixer(Canvas& c)
     label(c, fxX + 18, ly + 32, buf, kDim, 15);
 }
 
+// The Synth page: the selected channel's synth sound, in four cards. A
+// channel playing a SoundFont preset or a sample gets a note on how to
+// pick a synth sound instead.
+void Ui::drawSynth(Canvas& c)
+{
+    char buf[64];
+    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int gap = 12;
+    const int w = (kWidth - 2 * kMargin - (kSynthColumnCount - 1) * gap) / kSynthColumnCount;
+    Sound& snd = P().sound();
+    const int s = stripOf(channel);
+    const synth::Patch* patch = snd.stripPatch(s);
+
+    if (!patch)
+    {
+        c.rect(kMargin, kPanelY, kWidth - 2 * kMargin, h, kCard, 16);
+        const Expression x = E().getExpression(channel);
+        const int sound = s < Sound::kParts ? snd.partPreset(s) : x.instrument;
+        snprintf(buf, sizeof(buf), "Channel %d plays %s, not the synth.", channel + 1, snd.presetName(sound));
+        label(c, kMargin + 32, kPanelY + 60, buf, kText, kBody, Weight::bold);
+        label(c, kMargin + 32, kPanelY + 104,
+              "To use the synth, pick one of its sounds in Sound (Settings page): FM Piano, Bell, Acid,", kSoft, 20);
+        label(c, kMargin + 32, kPanelY + 134, "Warm Pad, Kick, Snare... They come after the SoundFont's presets.", kSoft,
+              20);
+        return;
+    }
+
+    for (int col = 0; col < kSynthColumnCount; col++)
+    {
+        const SynthColumn& sc = kSynthColumns[col];
+        const int x0 = kMargin + col * (w + gap);
+        const bool hereCol = col == synthCol;
+        if (hereCol)
+            c.rect(x0 - 2, kPanelY - 2, w + 4, h + 4, kAccent, 18, 150);
+        c.rect(x0, kPanelY, w, h, kCard, 16);
+        label(c, x0 + 18, kPanelY + 26, sc.title, hereCol ? kAccent : kText, 22, Weight::bold);
+        for (int i = 0; i < sc.count; i++)
+        {
+            const int param = sc.params[i];
+            synth::formatParam(param, patch->v[param], buf, sizeof(buf));
+            // Env 1 shapes the level, Env 2 the filter and FM.
+            const synth::ParamInfo& info = synth::paramInfo(param);
+            int top = kPanelY + 52 + i * kPanelLine;
+            if (col == 2 && i >= 4)
+                top += 34;
+            drawCell(c, info.label, buf, x0, top, w, hereCol && i == synthRow);
+        }
+        if (col == 2)
+        {
+            label(c, x0 + 18, kPanelY + 52 + 4 * kPanelLine + 17, "Env 1: level.  Env 2: filter, FM", kDim, 15);
+        }
+    }
+
+    // Under the LFO: the sound, and whether it's been changed.
+    const int x3 = kMargin + 3 * (w + gap);
+    int y = kPanelY + 52 + 4 * kPanelLine + 40;
+    label(c, x3 + 18, y, "Sound", kDim, 16);
+    snprintf(buf, sizeof(buf), "%s", synth::preset(snd.stripSynthPreset(s)).name);
+    fit(c, buf, w - 36, 24, Weight::bold);
+    label(c, x3 + 18, y + 30, buf, kText, 24, Weight::bold);
+    const bool edited = snd.patchEdited(s);
+    if (s < Sound::kParts)
+        snprintf(buf, sizeof(buf), "Part %d%s", s + 1, edited ? ", edited" : "");
+    else
+        snprintf(buf, sizeof(buf), "Mono output%s", edited ? ", edited" : "");
+    label(c, x3 + 18, y + 58, buf, edited ? kPulse : kDim, 16, Weight::bold);
+    if (edited)
+        label(c, x3 + 18, y + 84, "A + B: back to the preset", kDim, 15);
+    label(c, x3 + 18, kPanelY + h - 50, "Saved with the set and", kDim, 15);
+    label(c, x3 + 18, kPanelY + h - 28, "in pocket.cfg", kDim, 15);
+}
+
 void Ui::drawFooter(Canvas& c)
 {
     const int cy = kFooterMid;
@@ -2016,10 +2199,14 @@ void Ui::drawFooter(Canvas& c)
     static const char* const mixHints[][2] = {{"A + Pad", "edit"},   {"Left  Right", "strips, effects"},
                                               {"L2  R2", "page"},    {"B", "mute"},
                                               {"Start", "play"}};
-    const int count = page == 2 ? 6 : (page == 3 ? 5 : 7);
+    static const char* const synthHints[][2] = {{"A + Pad", "edit"},       {"A + B", "back to the preset"},
+                                                {"L1  R1", "channel"},     {"L2  R2", "page"},
+                                                {"Start", "play"}};
+    const int count = page == 2 ? 6 : (page >= 3 ? 5 : 7);
     for (int i = 0; i < count; i++)
     {
-        const char* const* h = page == 2 ? laneHints[i] : (page == 3 ? mixHints[i] : hints[i]);
+        const char* const* h =
+            page == 2 ? laneHints[i] : (page == 3 ? mixHints[i] : (page == 4 ? synthHints[i] : hints[i]));
         const int kw = c.textWidth(h[0], 17, Weight::bold) + 20;
         c.rect(x, cy - 14, kw < 30 ? 30 : kw, 28, kFaint, 8);
         label(c, x + (kw < 30 ? 30 : kw) / 2, cy, h[0], kText, 17, Weight::bold, Align::center);

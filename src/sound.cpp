@@ -10,8 +10,6 @@ namespace
 constexpr float kTwoPi = 6.28318530718f;
 constexpr int kVoicesPerStrip = 24; // TinySoundFont voices, each strip
 
-float noteFreq(int note) { return 440.0f * powf(2.0f, (note - 69) / 12.0f); }
-
 const char* baseName(const char* path)
 {
     const char* s = strrchr(path, '/');
@@ -50,6 +48,10 @@ Sound::Sound()
         n = -1;
     for (int& s : partSample)
         s = -1;
+    for (int& s : synthPreset)
+        s = -1;
+    for (int part = 0; part < kParts; part++)
+        loadSynth(part, 0); // no SoundFont yet: the synth
     for (float& b : partBend)
         b = 1;
     for (auto& h : held)
@@ -70,6 +72,7 @@ Sound::~Sound()
 void Sound::setSampleRate(int rate)
 {
     sampleRate = rate;
+    synths.setSampleRate(rate);
     reverb.init(rate);
     delay.init(rate);
     limiter.init(rate);
@@ -90,13 +93,15 @@ bool Sound::load(const char* path)
     if (font)
         tsf_close(font);
     font = next;
-    for (Voice& v : voices)
-        v.on = false;
     for (int& n : samplerNote)
         n = -1;
     if (!font)
     {
-        name = "Built-in FM";
+        // Parts that played the SoundFont play the synth (its first presets).
+        name = "No SoundFont";
+        for (int part = 0; part < kParts; part++)
+            if (partSample[part] < 0 && synthPreset[part] < 0)
+                loadSynth(part, fontPreset[part] < synth::presetCount() ? fontPreset[part] : 0);
         return false;
     }
     name = baseName(path);
@@ -131,23 +136,26 @@ void Sound::setSamples(std::vector<SampleInstrument>&& s)
     samples = std::move(s);
     for (int p = 0; p < kParts; p++)
         if (partSample[p] >= 0 && !setPartSampleByName(p, names[p]))
+        {
             partSample[p] = -1;
+            loadSynth(p, 0);
+        }
 }
 
-int Sound::fontCount() const { return font ? tsf_get_presetcount(font) : 1; }
+int Sound::fontCount() const { return font ? tsf_get_presetcount(font) : 0; }
 
-int Sound::presetCount() const { return fontCount() + sampleCount(); }
+int Sound::presetCount() const { return firstSample() + sampleCount(); }
 
 const char* Sound::presetName(int index) const
 {
-    if (index >= fontCount())
+    if (index >= firstSample())
     {
-        const int s = index - fontCount();
+        const int s = index - firstSample();
         return s < sampleCount() ? samples[s].name.c_str() : "?";
     }
-    if (!font)
-        return "FM piano";
-    const char* n = tsf_get_presetname(font, index);
+    if (index >= firstSynth())
+        return synth::preset(index - firstSynth()).name;
+    const char* n = font ? tsf_get_presetname(font, index) : nullptr;
     return n ? n : "?";
 }
 
@@ -155,16 +163,42 @@ int Sound::partPreset(int part) const
 {
     if (part < 0 || part >= kParts)
         return 0;
-    return partSample[part] >= 0 ? fontCount() + partSample[part] : fontPreset[part];
+    if (partSample[part] >= 0)
+        return firstSample() + partSample[part];
+    if (synthPreset[part] >= 0)
+        return firstSynth() + synthPreset[part];
+    return fontPreset[part];
+}
+
+void Sound::loadSynth(int s, int preset)
+{
+    synthPreset[s] = preset;
+    patches[s] = synth::preset(preset);
+}
+
+synth::Patch* Sound::stripPatch(int s)
+{
+    return s >= 0 && s < kStrips && synthPreset[s] >= 0 ? &patches[s] : nullptr;
+}
+
+bool Sound::patchEdited(int s) const
+{
+    if (s < 0 || s >= kStrips || synthPreset[s] < 0)
+        return false;
+    return memcmp(patches[s].v, synth::preset(synthPreset[s]).v, sizeof(patches[s].v)) != 0;
+}
+
+void Sound::resetPatch(int s)
+{
+    if (s >= 0 && s < kStrips && synthPreset[s] >= 0)
+        loadSynth(s, synthPreset[s]);
 }
 
 void Sound::stopStrip(int s)
 {
     if (inst[s])
         tsf_channel_note_off_all(inst[s], 0);
-    for (Voice& v : voices)
-        if (v.on && v.part == s)
-            v.held = false;
+    synths.release(s);
     for (SampleVoice& v : svoices)
         if (v.on && v.strip == s)
             v.held = false, v.releasing = true;
@@ -177,12 +211,19 @@ void Sound::setPartPreset(int part, int index)
     const int count = presetCount();
     index = index < 0 ? 0 : (index >= count ? count - 1 : index);
     stopStrip(part);
-    if (index >= fontCount())
+    if (index >= firstSample())
     {
-        partSample[part] = index - fontCount();
+        partSample[part] = index - firstSample();
+        synthPreset[part] = -1;
         return;
     }
     partSample[part] = -1;
+    if (index >= firstSynth())
+    {
+        loadSynth(part, index - firstSynth());
+        return;
+    }
+    synthPreset[part] = -1;
     fontPreset[part] = index;
     if (inst[part])
         tsf_channel_set_presetindex(inst[part], 0, index);
@@ -200,7 +241,7 @@ bool Sound::setPartSampleByName(int part, const std::string& n)
     for (int i = 0; i < sampleCount(); i++)
         if (samples[i].name == n)
         {
-            setPartPreset(part, fontCount() + i);
+            setPartPreset(part, firstSample() + i);
             return true;
         }
     return false;
@@ -229,10 +270,10 @@ void Sound::noteOn(int part, int note, int velocity)
         return;
     if (partSample[part] >= 0)
         sampleOn(part, partSample[part], note, velocity);
+    else if (synthPreset[part] >= 0)
+        synths.noteOn(part, &patches[part], note, velocity);
     else if (inst[part])
         tsf_channel_note_on(inst[part], 0, note, velocity / 127.0f);
-    else
-        fmOn(part, note, velocity);
 }
 
 void Sound::noteOff(int part, int note)
@@ -241,10 +282,10 @@ void Sound::noteOff(int part, int note)
         return;
     if (partSample[part] >= 0)
         sampleOff(part, note);
+    else if (synthPreset[part] >= 0)
+        synths.noteOff(part, note);
     else if (inst[part])
         tsf_channel_note_off(inst[part], 0, note);
-    else
-        fmOff(part, note);
 }
 
 void Sound::samplerOn(int ch, int presetIndex, int note, int velocity)
@@ -257,15 +298,21 @@ void Sound::samplerOn(int ch, int presetIndex, int note, int velocity)
     if (count <= 0)
         return;
     presetIndex %= count;
-    if (presetIsSample(presetIndex))
-        sampleOn(s, presetIndex - fontCount(), note, velocity);
+    if (presetIndex >= firstSample())
+        sampleOn(s, presetIndex - firstSample(), note, velocity);
+    else if (presetIndex >= firstSynth())
+    {
+        // The Mono output's patch: this preset's, unless it's already the one
+        // (so an edit on the Synth page stays until another sound plays).
+        if (synthPreset[s] != presetIndex - firstSynth())
+            loadSynth(s, presetIndex - firstSynth());
+        synths.noteOn(s, &patches[s], note, velocity);
+    }
     else if (inst[s])
     {
         tsf_channel_set_presetindex(inst[s], 0, presetIndex);
         tsf_channel_note_on(inst[s], 0, note, velocity / 127.0f);
     }
-    else
-        fmOn(s, note, velocity);
     samplerNote[ch] = note;
 }
 
@@ -276,7 +323,7 @@ void Sound::samplerOff(int ch)
     const int s = kParts + ch;
     if (inst[s])
         tsf_channel_note_off(inst[s], 0, samplerNote[ch]);
-    fmOff(s, samplerNote[ch]);
+    synths.noteOff(s, samplerNote[ch]);
     sampleOff(s, samplerNote[ch]);
     samplerNote[ch] = -1;
 }
@@ -334,9 +381,8 @@ void Sound::renderBlock(float* out, int frames)
     memset(delayIn, 0, bytes);
 
     bool busy[kStrips] = {};
-    for (const Voice& v : voices)
-        if (v.on)
-            busy[v.part] = true;
+    for (int s = 0; s < kStrips; s++)
+        busy[s] = synths.busy(s);
     for (const SampleVoice& v : svoices)
         if (v.on)
             busy[v.strip] = true;
@@ -352,7 +398,7 @@ void Sound::renderBlock(float* out, int frames)
         memset(strip, 0, bytes);
         if (inst[s])
             tsf_render_float(inst[s], strip, frames, 1);
-        fmRender(s, strip, frames);
+        synths.render(s, strip, frames, partBend[s]);
         sampleRender(s, strip, frames);
 
         const Mix& m = mixes[s];
@@ -512,83 +558,5 @@ void Sound::sampleRender(int s, float* out, int frames)
             out[2 * i + 1] += y[1] * g;
             v.pos += inc;
         }
-    }
-}
-
-//------------------------------------------------------------------------------
-// Built-in FM piano: a sine carrier with a sine modulator at the same
-// frequency, the brightness falling away after the strike, like a Rhodes.
-
-void Sound::fmOn(int part, int note, int velocity)
-{
-    Voice* v = nullptr;
-    for (Voice& c : voices)
-        if (!c.on)
-        {
-            v = &c;
-            break;
-        }
-    if (!v) // steal the quietest
-    {
-        v = &voices[0];
-        for (Voice& c : voices)
-            if (c.level < v->level)
-                v = &c;
-    }
-    v->on = true;
-    v->held = true;
-    v->part = part;
-    v->note = note;
-    v->freq = noteFreq(note);
-    v->phase = 0;
-    v->modPhase = 0;
-    v->amp = (velocity / 127.0f) * 0.25f;
-    v->level = 0;
-    v->index = 0.6f + 2.2f * velocity / 127.0f;
-    v->age = 0;
-}
-
-void Sound::fmOff(int part, int note)
-{
-    for (Voice& v : voices)
-        if (v.on && v.held && v.part == part && v.note == note)
-            v.held = false;
-}
-
-void Sound::fmRender(int part, float* out, int frames)
-{
-    const float dt = 1.0f / sampleRate;
-    const float attack = dt / 0.002f;
-    const float decay = expf(-dt / 1.6f); // held: a long fall, like a struck string
-    const float release = expf(-dt / 0.12f);
-    const float bright = expf(-dt / 0.35f);
-    for (Voice& v : voices)
-    {
-        if (!v.on || v.part != part)
-            continue;
-        const float inc = kTwoPi * v.freq * partBend[v.part] * dt;
-        // Higher notes fade sooner, as on a piano.
-        const float keyDecay = powf(decay, 1.0f + (v.note - 48) / 36.0f);
-        for (int i = 0; i < frames; i++)
-        {
-            if (v.age < 0.002f)
-                v.level += attack;
-            else
-                v.level *= v.held ? keyDecay : release;
-            v.index *= bright;
-            v.age += dt;
-            const float m = sinf(v.modPhase) * v.index;
-            const float s = sinf(v.phase + m) * v.level * v.amp;
-            v.phase += inc;
-            v.modPhase += inc;
-            if (v.phase > kTwoPi)
-                v.phase -= kTwoPi;
-            if (v.modPhase > kTwoPi)
-                v.modPhase -= kTwoPi;
-            out[2 * i] += s;
-            out[2 * i + 1] += s;
-        }
-        if (v.level < 0.0005f && v.age > 0.01f)
-            v.on = false;
     }
 }
