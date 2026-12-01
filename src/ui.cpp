@@ -192,24 +192,41 @@ const Row kChannelRows[] = {
 // on (Ui::update lands them), so the music has moved somewhere new. Listed
 // in Prog after the engine's own, which go round and round. Roots are
 // semitones above the key they start in; the last chord is the new key.
-constexpr uint8_t kMin = 1, kMaj = 2, kMix = 9;
+//
+// In the manner of Keith Jarrett's solo concerts: long vamps (a bar or two
+// a chord), modal colour (Dorian, Mixolydian, Lydian) more than plain major
+// and minor, gospel plagal motion (I-IV, I-bVII-IV), and moves made through
+// a shared pedal or scale rather than a dominant's push: a vamp's bVII
+// becoming home, Lydian's #4 opening onto the fifth, a side-slip by a half
+// step.
+constexpr uint8_t kMin = 1, kMaj = 2, kDor = 3, kLyd = 4, kPhr = 7, kMix = 9;
 struct OneShot
 {
     const char* name;
     uint8_t count;
-    uint8_t slots[4][3]; // root, scale, beats
+    uint8_t slots[8][3]; // root, scale, beats
 };
 const OneShot kOneShots[] = {
-    {"Key: up a 4th", 3, {{0, kMaj, 4}, {0, kMix, 4}, {5, kMaj, 4}}},
-    {"Key: up a 5th", 4, {{0, kMaj, 4}, {2, kMaj, 2}, {2, kMix, 2}, {7, kMaj, 4}}},
-    {"Key: up a step", 3, {{0, kMaj, 4}, {9, kMix, 4}, {2, kMaj, 4}}},
-    {"Key: up a half step", 3, {{0, kMaj, 4}, {8, kMix, 4}, {1, kMaj, 4}}},
-    {"Key: up a minor 3rd", 3, {{0, kMaj, 4}, {10, kMix, 4}, {3, kMaj, 4}}},
-    {"Key: down a step", 3, {{0, kMaj, 4}, {5, kMix, 4}, {10, kMaj, 4}}},
-    {"Key: down a 3rd", 2, {{0, kMaj, 4}, {8, kMaj, 4}}},
-    {"Key: to rel minor", 3, {{0, kMaj, 4}, {4, kMix, 4}, {9, kMin, 4}}},
-    {"Key: to minor", 3, {{0, kMaj, 4}, {7, kMix, 4}, {0, kMin, 4}}},
-    {"Key: minor to major", 3, {{0, kMin, 4}, {10, kMix, 4}, {3, kMaj, 4}}},
+    // A minor Dorian vamp leaning on its bVII until the bVII is home (Koln).
+    {"Key: Koln to bVII", 4, {{0, kDor, 8}, {10, kMix, 8}, {0, kDor, 4}, {10, kMix, 4}}},
+    // Gospel: I and IV, the I turning dominant, then the IV is home.
+    {"Key: gospel to IV", 4, {{0, kMaj, 8}, {5, kMaj, 4}, {0, kMix, 4}, {5, kMaj, 4}}},
+    // The Mixolydian rock of I, bVII and IV, settling on bVII.
+    {"Key: bVII home", 4, {{0, kMaj, 8}, {10, kMaj, 8}, {5, kMaj, 4}, {10, kMaj, 4}}},
+    // The tonic brightened to Lydian (its #4 the fifth's leading note).
+    {"Key: Lydian to V", 4, {{0, kMaj, 8}, {0, kLyd, 8}, {2, kMix, 4}, {7, kMaj, 4}}},
+    // Folk drift down to the relative minor, Dorian.
+    {"Key: drift to vi", 4, {{0, kMaj, 8}, {5, kMaj, 4}, {4, kPhr, 4}, {9, kDor, 4}}},
+    // Minor opening out to its relative major, in Lydian light.
+    {"Key: minor to III", 4, {{0, kDor, 8}, {8, kLyd, 4}, {10, kMix, 4}, {3, kLyd, 4}}},
+    // The vamp sliding up a half step through its new dominant.
+    {"Key: half-step slip", 4, {{0, kMaj, 8}, {0, kMix, 4}, {8, kMix, 4}, {1, kLyd, 4}}},
+    // Mixolydian darkening to minor through bVI and bVII.
+    {"Key: darken", 4, {{0, kMix, 8}, {8, kLyd, 4}, {10, kMix, 4}, {0, kMin, 4}}},
+    // Up a step: a suspended V, then the new key's own V.
+    {"Key: up a step, sus", 4, {{0, kMaj, 8}, {7, kMix, 4}, {9, kMix, 4}, {2, kMaj, 4}}},
+    // A common-tone lift up a major third.
+    {"Key: up a 3rd", 3, {{0, kMaj, 8}, {0, kLyd, 4}, {4, kMaj, 4}}},
 };
 constexpr int kOneShotCount = sizeof(kOneShots) / sizeof(kOneShots[0]);
 

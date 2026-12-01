@@ -162,11 +162,13 @@ notes; A + B ties a note to the one before, so they play together as a
 chord. The entry the next pulse plays is ringed in amber.
 
 **Prog** (Settings, right column) also lists **key changes** after the
-progressions: "Key: up a step", "up a 4th", "up a 5th", "up a half step",
-"up a minor 3rd", "down a step", "down a 3rd", "to rel minor", "to minor",
-"minor to major". **C** plays one once, through a chord that leads there, and
-when its last chord comes the key stays there (the Key and Scale rows show
-it). Play another from the new key to keep moving.
+progressions, in the manner of Keith Jarrett's solo concerts: long vamps,
+modal colour, gospel plagal motion, moves through a shared pedal or scale.
+"Koln to bVII" (a Dorian vamp until its bVII is home), "gospel to IV",
+"bVII home", "Lydian to V", "drift to vi", "minor to III", "half-step slip",
+"darken" (Mixolydian to minor), "up a step, sus", "up a 3rd". **C** plays one
+once, and when its last chord comes the key stays there (the Key and Scale
+rows show it). Play another from the new key to keep moving.
 
 **Pitch lanes** (Settings, right column) is the Tracker's Perform >
 Progression setting: **Off in prog** rests the channels' pitch lanes while a
