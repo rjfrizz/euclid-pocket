@@ -81,6 +81,19 @@ void fmtOnOff(Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "On" : "Off");
 
 const Row kChannelRows[] = {
     EXPR_ROW("On", enabled, 0, 1, 1, fmtOnOff),
+    // A name from the engine's list (the Tracker's too, saved in the set),
+    // or none: the channel shows its sound's name (or a name typed on the
+    // Tracker, until one's picked here).
+    {"Name", [](Ui& u) { return static_cast<int>(E().getName(u.selectedChannel())); },
+     [](Ui& u, int v) { E().setName(u.selectedChannel(), static_cast<uint8_t>(v)); },
+     [](Ui& u, int v, char* o, size_t n) {
+         const char* text = E().getTextName(u.selectedChannel());
+         if (v > 0)
+             copyText(o, n, channelName(static_cast<uint8_t>(v)));
+         else
+             copyText(o, n, text && text[0] ? text : "Sound's");
+     },
+     0, 0, 1, [](Ui&) { return static_cast<int>(channelNameCount()) - 1; }},
     {"Sound",
      [](Ui& u) {
          const Expression x = E().getExpression(u.selectedChannel());
@@ -549,7 +562,7 @@ constexpr int kChannelsY = 88;
 constexpr int kChannelLine = 42;
 constexpr int kPanelY = kChannelsY + 8 * kChannelLine + 12;
 constexpr int kPanelPad = 8;
-constexpr int kPanelLine = 32;
+constexpr int kPanelLine = 30;
 constexpr int kLeftX = kMargin;
 constexpr int kLeftW = 716;
 constexpr int kRightX = kLeftX + kLeftW + 12;

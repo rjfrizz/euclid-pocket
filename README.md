@@ -126,7 +126,9 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
-A channel's on / off is its **On** row (Settings, left column): staged, so
+A channel's **Name** row picks a name from the engine's list (Kick, Snare,
+Bass, Pad...: the Tracker's, saved in the set), or **Sound's**: the name of
+the sound it plays. A channel's on / off is its **On** row (Settings, left column): staged, so
 it changes at the launch point; **B** mutes at once. The amber pill in the
 header shows a Fill, Freeze or Flip while it's held, and the footer what the
 D-pad does with it; Fill's amount and Flip's mode are remembered. On the
