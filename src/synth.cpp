@@ -70,10 +70,12 @@ std::vector<Patch>& presets()
     };
     // Waves: 0 sine, 1 triangle, 2 saw, 3 square.
     // Keys and mallets (FM).
-    add("FM Piano", {{kWaveA, 0}, {kWaveB, 0}, {kFm, 10}, {kFmEnv, 70}, {kCutoff, 127}, {kResonance, 0},
-                     {kDecay, 100}, {kSustain, 0}, {kRelease, 60}, {kDecay2, 75}});
-    add("E-Piano", {{kWaveA, 0}, {kWaveB, 0}, {kFm, 18}, {kFmEnv, 50}, {kCutoff, 127}, {kResonance, 0},
-                    {kDecay, 104}, {kSustain, 25}, {kRelease, 58}, {kDecay2, 68}, {kVibrato, 4}, {kLfoRate, 78}});
+    add("FM Piano", {{kWaveA, 0}, {kWaveB, 0}, {kFm, 8}, {kFmEnv, 62}, {kDecay2, 72}, {kSustain2, 8},
+                     {kCutoff, 112}, {kResonance, 0}, {kKeyTrack, 100}, {kAttack, 14}, {kDecay, 102}, {kSustain, 0},
+                     {kRelease, 58}});
+    add("E-Piano", {{kWaveA, 0}, {kWaveB, 0}, {kFm, 10}, {kFmEnv, 34}, {kDecay2, 64}, {kCutoff, 92},
+                    {kResonance, 0}, {kKeyTrack, 110}, {kDetune, 6}, {kAttack, 18}, {kDecay, 110}, {kSustain, 35},
+                    {kRelease, 62}, {kLfoFilter, 6}, {kLfoRate, 70}});
     add("Bell", {{kWaveA, 0}, {kWaveB, 0}, {kPitchB, 22}, {kFineB, -17}, {kFm, 28}, {kFmEnv, 60}, {kCutoff, 127},
                  {kResonance, 0}, {kDecay, 116}, {kSustain, 0}, {kRelease, 96}, {kDecay2, 100}});
     add("Glass", {{kWaveA, 0}, {kWaveB, 0}, {kPitchB, 31}, {kFm, 14}, {kFmEnv, 40}, {kCutoff, 127}, {kResonance, 0},
@@ -291,6 +293,7 @@ void Engine::noteOn(int strip, const Patch* patch, int note, int velocity)
     v->patch = patch;
     const float vel = velocity / 127.0f;
     v->velocity = 0.2f + 0.8f * vel * vel;
+    v->touch = vel;
     v->pitchEnv = 1;
     v->env1.stage = 1;
     v->env2.stage = 1;
@@ -348,7 +351,10 @@ void Engine::control(Voice& v, float bend)
     v.incA = hzA * powf(2.0f, -detune / 24.0f) / sr;
     v.incA2 = hzA * powf(2.0f, detune / 24.0f) / sr;
     v.incB = hzA * powf(2.0f, (p[kPitchB] + p[kFineB] / 100.0f) / 12.0f) / sr;
-    v.fm = p[kFm] / 127.0f * 1.5f + p[kFmEnv] / 127.0f * 3.0f * v.env2.level;
+    // How far B moves A's phase, in cycles: FM up to 3/4 of one, FM env up to
+    // 1 1/4 more at the start of a hard note (softer notes, less: brighter as
+    // they're hit harder, as an electric piano barks).
+    v.fm = p[kFm] / 127.0f * 0.75f + p[kFmEnv] / 127.0f * 1.25f * v.env2.level * (0.3f + 0.7f * v.touch);
 
     // The cutoff, in semitones above 20 Hz: the knob, Env 2, the key, the LFO.
     float semis = p[kCutoff] / 127.0f * 120.0f;

@@ -117,7 +117,8 @@ class Engine
         bool held = false;
         int strip = 0, note = 0;
         const Patch* patch = nullptr;
-        float velocity = 1;
+        float velocity = 1; // the level, by velocity
+        float touch = 1;    // velocity 0..1, for the FM's brightness
         double phaseA = 0, phaseA2 = 0, phaseB = 0;
         float lfoPhase = 0;
         float pitchEnv = 0; // 1 falling to 0
