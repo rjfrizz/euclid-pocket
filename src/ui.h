@@ -124,6 +124,17 @@ class Ui
     int mixRow = 0;
     int fxRow = 0;
 
+    // Performance, held: X Fill (more pulses), Y Freeze (with a morph
+    // toward the next notes), Z Flip (every channel in one mode).
+    int fillAmount = 4;
+    int flipMode = 5;  // NoteMode index; Arp up
+    int morph = 0;     // Freeze's, 0..1000 a note
+    bool perform(Button b) const;
+    void performPress(Button b);
+    void performRelease(Button b);
+    bool performDir(Button b, bool repeat); // the D-pad while one's held
+    void drawPerform(Canvas& c, int x, int y, int w, int h);
+
     // MIDI out: the devices to choose from, refreshed now and then.
     std::vector<std::string> midiList;
     uint32_t midiListAt = 0;

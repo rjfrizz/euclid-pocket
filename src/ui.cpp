@@ -612,6 +612,7 @@ struct Config
     Sound::Fx fx;
     std::string midi;
     int clock = -1;
+    int fill = -1, flip = -1;
     Config()
     {
         for (int& p : parts)
@@ -682,6 +683,8 @@ Config readConfig(const fs::path& path)
             c.midi = restOf(l);
         else if (k == "clock")
             l >> c.clock;
+        else if (k == "perform")
+            l >> c.fill >> c.flip;
     }
     return c;
 }
@@ -858,7 +861,7 @@ void Ui::loadFont(int index)
 //   part P PRESET        partsample P NAME        (a part's sound)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
-//   midi NAME            clock 0|1
+//   midi NAME            clock 0|1            perform FILL FLIPMODE
 void Ui::saveState()
 {
     {
@@ -866,6 +869,7 @@ void Ui::saveState()
         writeConfig(*this, c);
         c << "midi " << MidiOut::get().current() << "\n";
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
+        c << "perform " << fillAmount << " " << flipMode << "\n";
     }
     uint8_t buf[8192];
     const size_t len = serializeSet(E(), 0, buf, sizeof(buf), true);
@@ -892,6 +896,10 @@ void Ui::loadState()
         MidiOut::get().open(cfg.midi);
     if (cfg.clock >= 0)
         P().setClockOut(cfg.clock != 0);
+    if (cfg.fill >= 1 && cfg.fill <= 16)
+        fillAmount = cfg.fill;
+    if (cfg.flip > 0 && cfg.flip < static_cast<int>(NoteMode::count))
+        flipMode = cfg.flip;
 
     loadDemoDefaults(E());
     int si = -1;
@@ -969,6 +977,7 @@ void Ui::release(Button b)
     if (!held[i])
         return;
     held[i] = false;
+    performRelease(b);
     if (b == Button::a && pending && pendingRow)
     {
         pending = false;
@@ -1075,6 +1084,13 @@ void Ui::adjust(int delta, bool coarse)
 void Ui::act(Button b, bool repeat)
 {
     const bool editing = held[static_cast<int>(Button::a)];
+    if (performDir(b, repeat))
+        return;
+    if (!repeat && perform(b))
+    {
+        performPress(b);
+        return;
+    }
     if (page == 2 && laneAct(b, repeat))
         return;
     switch (b)
@@ -1154,12 +1170,6 @@ void Ui::act(Button b, bool repeat)
             E().setMuted(channel, !x.muted);
             break;
         }
-        case Button::x:
-        {
-            const Expression x = E().getExpression(channel);
-            E().setEnabled(channel, !x.enabled);
-            break;
-        }
         case Button::c:
             if (E().isProgressing())
             {
@@ -1199,9 +1209,153 @@ void Ui::act(Button b, bool repeat)
     }
 }
 
+//------------------------------------------------------------------------------
+// Performance: X, Y, Z held.
+
+namespace
+{
+// Freeze runs a copy of the engine on to find each channel's next notes.
+Engine& scratchEngine()
+{
+    static Engine* e = new Engine();
+    return *e;
+}
+
+// The modes Flip can play in: all but SEQ (each channel's own notes).
+int nextFlipMode(int m, int d)
+{
+    const int n = static_cast<int>(NoteMode::count);
+    do
+        m = (m + d + n) % n;
+    while (static_cast<NoteMode>(m) == NoteMode::seq);
+    return m;
+}
+} // namespace
+
+bool Ui::perform(Button b) const
+{
+    if (held[static_cast<int>(Button::select)] || held[static_cast<int>(Button::a)])
+        return false; // Select + Y: the button test; A + B etc. are edits
+    return b == Button::x || b == Button::y || b == Button::z;
+}
+
+void Ui::performPress(Button b)
+{
+    switch (b)
+    {
+        case Button::x:
+            E().setPulseBoost(static_cast<uint8_t>(fillAmount));
+            break;
+        case Button::y:
+            if (!P().isPlaying())
+            {
+                say("Freeze holds what's playing: press Start first");
+                break;
+            }
+            morph = 0;
+            E().freeze(scratchEngine());
+            break;
+        case Button::z:
+            if (static_cast<NoteMode>(flipMode) == NoteMode::seq || flipMode >= static_cast<int>(NoteMode::count))
+                flipMode = nextFlipMode(0, 1);
+            E().setModeOverride(static_cast<int8_t>(flipMode));
+            break;
+        default:
+            break;
+    }
+}
+
+void Ui::performRelease(Button b)
+{
+    switch (b)
+    {
+        case Button::x:
+            E().setPulseBoost(0);
+            break;
+        case Button::y:
+            if (E().isFrozen())
+                E().unfreeze();
+            morph = 0;
+            break;
+        case Button::z:
+            E().setModeOverride(-1);
+            break;
+        default:
+            break;
+    }
+}
+
+// While X, Y or Z is held the D-pad plays it: Fill's amount (up / down),
+// Freeze's morph (left / right), Flip's mode (left / right).
+bool Ui::performDir(Button b, bool repeat)
+{
+    const bool dir = b == Button::up || b == Button::down || b == Button::left || b == Button::right;
+    if (!dir || held[static_cast<int>(Button::a)])
+        return false;
+    const bool horizontal = b == Button::left || b == Button::right;
+    const int d = b == Button::up || b == Button::right ? 1 : -1;
+    if (held[static_cast<int>(Button::y)] && E().isFrozen())
+    {
+        if (horizontal)
+        {
+            morph = morph + d * 125;
+            if (morph < 0)
+                morph = 0;
+            E().setMorph(morph);
+            morph = E().getMorph(); // as far as the notes go
+        }
+        return true;
+    }
+    if (held[static_cast<int>(Button::x)])
+    {
+        if (!horizontal)
+        {
+            fillAmount = fillAmount + d < 1 ? 1 : (fillAmount + d > 16 ? 16 : fillAmount + d);
+            E().setPulseBoost(static_cast<uint8_t>(fillAmount));
+        }
+        return true;
+    }
+    if (held[static_cast<int>(Button::z)])
+    {
+        if (horizontal && !repeat)
+        {
+            flipMode = nextFlipMode(flipMode, d);
+            E().setModeOverride(static_cast<int8_t>(flipMode));
+        }
+        return true;
+    }
+    return false;
+}
+
+// The header's pill while one's held: what's playing, in amber.
+void Ui::drawPerform(Canvas& c, int x, int y, int w, int h)
+{
+    std::string text;
+    if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
+        text += "FILL +" + std::to_string(E().getPulseBoost());
+    if (E().isFrozen())
+    {
+        char m[24];
+        snprintf(m, sizeof(m), morph ? "FREEZE > %d.%d" : "FREEZE", morph / 1000, morph % 1000 / 100);
+        text += (text.empty() ? "" : "  ") + std::string(m);
+    }
+    if (E().getModeOverride() >= 0)
+    {
+        std::string name = noteModeName(static_cast<NoteMode>(E().getModeOverride()));
+        for (char& ch : name)
+            ch = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
+        text += (text.empty() ? "" : "  ") + name;
+    }
+    c.rect(x, y, w, h, kPulse, 12, 52);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s", text.c_str());
+    fit(c, buf, w - 20, 18, Weight::bold);
+    label(c, x + w / 2, y + h / 2, buf, kPulse, 18, Weight::bold, Align::center);
+}
+
 // The Lanes page: the D-pad moves through the list of lanes, then the
-// editor's settings and steps; A + D-pad changes what's picked; Y clears a
-// step.
+// editor's settings and steps; A + D-pad changes what's picked; A + B
+// clears a step.
 bool Ui::laneAct(Button b, bool repeat)
 {
     const bool editing = held[static_cast<int>(Button::a)];
@@ -1213,7 +1367,7 @@ bool Ui::laneAct(Button b, bool repeat)
             laneEdit(d, b == Button::up || b == Button::down);
         return true;
     }
-    if (b == Button::y && !held[static_cast<int>(Button::select)])
+    if (b == Button::b && editing)
     {
         if (!laneList && laneRow > 0)
         {
@@ -1355,14 +1509,20 @@ void Ui::drawHeader(Canvas& c)
               Align::center);
     }
 
-    // The beat in the bar, and the level.
-    const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
-    for (int i = 0; i < 4; i++)
-        c.rect(880 + i * 20, cy - 5, 10, 10, i == beat ? kAccent : kFaint, 5);
-    const int meterX = 968, meterW = 96;
-    const int level = static_cast<int>(P().peak() * meterW);
-    c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
-    c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
+    // While a performance button's held, its pill; else the beat in the
+    // bar, and the level.
+    if (E().getPulseBoost() > 0 || E().isFrozen() || E().getModeOverride() >= 0)
+        drawPerform(c, 868, by, 200, bs);
+    else
+    {
+        const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
+        for (int i = 0; i < 4; i++)
+            c.rect(880 + i * 20, cy - 5, 10, 10, i == beat ? kAccent : kFaint, 5);
+        const int meterX = 968, meterW = 96;
+        const int level = static_cast<int>(P().peak() * meterW);
+        c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
+        c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
+    }
 
     if (E().isProgressing())
     {
@@ -1384,7 +1544,13 @@ void Ui::drawChannels(Canvas& c)
         const int top = kChannelsY + ch * kChannelLine;
         const int cy = top + kChannelLine / 2;
         const Expression x = E().getExpression(ch);
-        const Rhythm r = E().getActiveRhythm(ch);
+        Rhythm r = E().getActiveRhythm(ch);
+        // Fill held: the extra pulses it's playing.
+        if (E().getPulseBoost() > 0)
+        {
+            const int p = r.pulses + E().getPulseBoost();
+            r.pulses = static_cast<uint8_t>(p > r.steps ? r.steps : p);
+        }
         const bool here = ch == channel;
         if (here)
         {
@@ -1808,6 +1974,19 @@ void Ui::drawFooter(Canvas& c)
         label(c, kMargin + 8, cy, buf, kAccent, kBody);
         return;
     }
+    // A performance button held: what the D-pad does with it.
+    const char* playing = nullptr;
+    if (held[static_cast<int>(Button::y)] && E().isFrozen())
+        playing = "Freeze: left / right slides the held notes toward the next ones";
+    else if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
+        playing = "Fill: up / down for more or fewer extra pulses";
+    else if (held[static_cast<int>(Button::z)] && E().getModeOverride() >= 0)
+        playing = "Flip: left / right picks the mode every channel plays";
+    if (playing)
+    {
+        label(c, kMargin + 8, cy, playing, kPulse, 22);
+        return;
+    }
     if (now < messageUntil)
     {
         label(c, kMargin + 8, cy, message.c_str(), kPulse, 22);
@@ -1816,9 +1995,9 @@ void Ui::drawFooter(Canvas& c)
 
     // The buttons, as keycaps.
     static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"L2  R2", "page"},
-                                           {"B", "mute"},       {"X", "on / off"},       {"C", "progression"},
+                                           {"B", "mute"},       {"C", "progression"},    {"X  Y  Z", "fill freeze flip"},
                                            {"Start", "play"}};
-    static const char* const laneHints[][2] = {{"A + Pad", "edit"}, {"Y", "clear step"}, {"L1  R1", "channel"},
+    static const char* const laneHints[][2] = {{"A + Pad", "edit"}, {"A + B", "clear step"}, {"L1  R1", "channel"},
                                                {"L2  R2", "page"},  {"B", "mute"},        {"Start", "play"}};
     int x = kMargin + 8;
     static const char* const mixHints[][2] = {{"A + Pad", "edit"},   {"Left  Right", "strips, effects"},

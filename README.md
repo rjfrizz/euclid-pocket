@@ -118,13 +118,19 @@ taken as) at the bottom of the screen, for checking the mapping.
 | A held + D-pad | Z + arrows | change the setting: left/right by 1, up/down by more |
 | B | X | mute the channel |
 | C | C | progression on/off (the Prog row's), at the launch point |
-| X | A | channel on/off |
+| X held | A | **Fill**: more pulses on every channel; up / down for how many (+1 to +16) |
+| Y held | S | **Freeze**: everything holds, notes ringing; left / right slides them toward the next notes; let go to carry on (while playing) |
+| Z held | D | **Flip**: every channel plays one mode (Arp, Walk, Scale...); left / right picks it |
 | L1 / R1 | Q / E | previous / next channel |
 | L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
-Y clears a step on the Lanes page; Z is free. On the **Set** and **Font**
+A channel's on / off is its **On** row (Settings, left column): staged, so
+it changes at the launch point; **B** mutes at once. The amber pill in the
+header shows a Fill, Freeze or Flip while it's held, and the footer what the
+D-pad does with it; Fill's amount and Flip's mode are remembered. On the
+**Set** and **Font**
 rows, A + D-pad picks a file and letting go of A loads it (a set while
 playing starts at the launch point).
 
@@ -140,7 +146,7 @@ semitones or scale steps added to the notes) and Mode, Division, Order,
 Chord, Sample and Pulses (each step sets that setting, or `-` for the
 channel's own). Right goes into the one picked: its On, Length, Advance (and
 Units for Pitch), then its 32 steps as bars in two rows of 16. A + left/right
-changes a step by 1, A + up/down by an octave (pitch) or 4; Y clears it.
+changes a step by 1, A + up/down by an octave (pitch) or 4; A + B clears it.
 Drawing on a lane that's off turns it on. In the list, A + D-pad turns the
 lane on or off.
 
