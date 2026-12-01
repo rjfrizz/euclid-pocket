@@ -18,6 +18,20 @@ uint32_t nextRandom()
 
 Sound& snd() { return Player::get().sound(); }
 
+// Freeze's morph plays its notes at a channel's set velocity, louder than
+// what it was playing (after modulators, accents and chance). While frozen,
+// a part's notes are held to the velocity it last played, so Freeze keeps
+// the level it found.
+uint8_t lastVelocity[Sound::kStrips];
+uint8_t level(int strip, uint8_t velocity)
+{
+    if (strip < 0 || strip >= Sound::kStrips)
+        return velocity;
+    if (!euclidEngine.isFrozen())
+        return lastVelocity[strip] = velocity;
+    return lastVelocity[strip] && velocity > lastVelocity[strip] ? lastVelocity[strip] : velocity;
+}
+
 // Where a part's notes go: the internal sound, the MIDI device, or both.
 bool toSound(int part) { return part < 0 || part >= Sound::kParts || snd().mix(part).out != Sound::kMidi; }
 bool toMidi(int part) { return part >= 0 && part < Sound::kParts && snd().mix(part).out != Sound::kInternal; }
@@ -25,6 +39,7 @@ bool toMidi(int part) { return part >= 0 && part < Sound::kParts && snd().mix(pa
 void onNoteOn(uint8_t note, uint8_t velocity, uint8_t channel)
 {
     const int part = channel - 1;
+    velocity = level(part, velocity);
     if (toSound(part))
         snd().noteOn(part, note, velocity);
     if (toMidi(part))
@@ -38,7 +53,10 @@ void onNoteOff(uint8_t note, uint8_t channel)
     if (toMidi(part))
         Player::get().midiNote(part, note, 0);
 }
-void onSampleOn(uint8_t ch, uint8_t instrument, uint8_t note, uint8_t velocity) { snd().samplerOn(ch, instrument, note, velocity); }
+void onSampleOn(uint8_t ch, uint8_t instrument, uint8_t note, uint8_t velocity)
+{
+    snd().samplerOn(ch, instrument, note, level(Sound::kParts + ch, velocity));
+}
 void onSampleOff(uint8_t ch) { snd().samplerOff(ch); }
 void onCc(uint8_t cc, uint8_t value, uint8_t channel)
 {

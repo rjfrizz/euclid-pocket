@@ -188,6 +188,61 @@ const Row kChannelRows[] = {
     EXPR_ROW("Chance", probability, 0, 100, 10, fmtPercent),
 };
 
+// Key changes: progressions that play once, then stay in the key they end
+// on (Ui::update lands them), so the music has moved somewhere new. Listed
+// in Prog after the engine's own, which go round and round. Roots are
+// semitones above the key they start in; the last chord is the new key.
+constexpr uint8_t kMin = 1, kMaj = 2, kMix = 9;
+struct OneShot
+{
+    const char* name;
+    uint8_t count;
+    uint8_t slots[4][3]; // root, scale, beats
+};
+const OneShot kOneShots[] = {
+    {"Key: up a 4th", 3, {{0, kMaj, 4}, {0, kMix, 4}, {5, kMaj, 4}}},
+    {"Key: up a 5th", 4, {{0, kMaj, 4}, {2, kMaj, 2}, {2, kMix, 2}, {7, kMaj, 4}}},
+    {"Key: up a step", 3, {{0, kMaj, 4}, {9, kMix, 4}, {2, kMaj, 4}}},
+    {"Key: up a half step", 3, {{0, kMaj, 4}, {8, kMix, 4}, {1, kMaj, 4}}},
+    {"Key: up a minor 3rd", 3, {{0, kMaj, 4}, {10, kMix, 4}, {3, kMaj, 4}}},
+    {"Key: down a step", 3, {{0, kMaj, 4}, {5, kMix, 4}, {10, kMaj, 4}}},
+    {"Key: down a 3rd", 2, {{0, kMaj, 4}, {8, kMaj, 4}}},
+    {"Key: to rel minor", 3, {{0, kMaj, 4}, {4, kMix, 4}, {9, kMin, 4}}},
+    {"Key: to minor", 3, {{0, kMaj, 4}, {7, kMix, 4}, {0, kMin, 4}}},
+    {"Key: minor to major", 3, {{0, kMin, 4}, {10, kMix, 4}, {3, kMaj, 4}}},
+};
+constexpr int kOneShotCount = sizeof(kOneShots) / sizeof(kOneShots[0]);
+
+int progCount() { return progressionPresetCount() + kOneShotCount; }
+bool isOneShot(int i) { return i >= progressionPresetCount(); }
+const Progression& progAt(int i)
+{
+    if (!isOneShot(i))
+        return progressionPreset(static_cast<uint8_t>(i < 0 ? 0 : i));
+    static Progression built[kOneShotCount];
+    const int k = (i - progressionPresetCount()) % kOneShotCount;
+    Progression& p = built[k];
+    if (p.count == 0)
+    {
+        const OneShot& o = kOneShots[k];
+        snprintf(p.name, sizeof(p.name), "%s", o.name + 5); // the name less "Key: "
+        p.count = o.count;
+        for (int s = 0; s < o.count; s++)
+            p.slot[s] = {o.slots[s][0], o.slots[s][1], o.slots[s][2]};
+    }
+    return p;
+}
+// A one-shot playing, by its name.
+bool playingOneShot()
+{
+    if (!E().isProgressing())
+        return false;
+    for (int k = 0; k < kOneShotCount; k++)
+        if (strcmp(E().getProgression().name, kOneShots[k].name + 5) == 0)
+            return true;
+    return false;
+}
+
 const char* voicingName(int v)
 {
     switch (v)
@@ -219,10 +274,15 @@ const Row kGlobalRows[] = {
      [](Ui& u, int v) {
          u.progressionIndex() = v;
          if (E().isProgressing())
-             E().queueProgression(&progressionPreset(static_cast<uint8_t>(v)));
+             E().queueProgression(&progAt(v));
      },
-     [](Ui&, int v, char* o, size_t n) { copyText(o, n, progressionPreset(static_cast<uint8_t>(v)).name); }, 0, 0, 5,
-     [](Ui&) { return static_cast<int>(progressionPresetCount()) - 1; }},
+     [](Ui&, int v, char* o, size_t n) {
+         if (isOneShot(v))
+             copyText(o, n, kOneShots[(v - progressionPresetCount()) % kOneShotCount].name);
+         else
+             copyText(o, n, progAt(v).name);
+     },
+     0, 0, 5, [](Ui&) { return progCount() - 1; }},
     {"Voicing", [](Ui&) { return static_cast<int>(E().getProgressionVoicing()); },
      [](Ui&, int v) { E().setProgressionVoicing(static_cast<ProgVoicing>(v)); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, voicingName(v)); }, 0,
@@ -695,7 +755,7 @@ struct Config
     Sound::Fx fx;
     std::string midi;
     int clock = -1;
-    int fill = -1, flip = -1;
+    int fill = -1;
     Config()
     {
         for (int& p : parts)
@@ -781,7 +841,7 @@ Config readConfig(const fs::path& path)
         else if (k == "clock")
             l >> c.clock;
         else if (k == "perform")
-            l >> c.fill >> c.flip;
+            l >> c.fill;
     }
     return c;
 }
@@ -824,7 +884,7 @@ void applyConfig(Ui& u, const Config& c)
 {
     if (c.tempo > 0)
         P().setTempo(c.tempo);
-    if (c.prog >= 0 && c.prog < progressionPresetCount())
+    if (c.prog >= 0 && c.prog < progCount())
         u.progressionIndex() = c.prog;
     if (c.hasFont)
     {
@@ -911,7 +971,11 @@ void Ui::refreshMidi()
     midiListAt = now;
 }
 
-void Ui::shutdown() { saveState(); }
+void Ui::shutdown()
+{
+    heatStop(true); // the set is saved as it was, not hot
+    saveState();
+}
 
 void Ui::say(const std::string& s)
 {
@@ -943,6 +1007,7 @@ void Ui::loadSet(int index)
 {
     if (index < 0 || index >= static_cast<int>(sets.size()))
         return;
+    heatStop(false);
     const fs::path path = fs::path(dir) / "sets" / sets[index];
     std::ifstream f(path, std::ios::binary);
     std::vector<uint8_t> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -982,7 +1047,7 @@ void Ui::loadFont(int index)
 //   synth P COUNT V1..VCOUNT PRESETNAME            (a synth sound, as edited)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
-//   midi NAME            clock 0|1            perform FILL FLIPMODE
+//   midi NAME            clock 0|1            perform FILL
 void Ui::saveState()
 {
     {
@@ -990,7 +1055,7 @@ void Ui::saveState()
         writeConfig(*this, c);
         c << "midi " << MidiOut::get().current() << "\n";
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
-        c << "perform " << fillAmount << " " << flipMode << "\n";
+        c << "perform " << fillAmount << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's
 }
@@ -1011,8 +1076,6 @@ void Ui::loadState()
         P().setClockOut(cfg.clock != 0);
     if (cfg.fill >= 1 && cfg.fill <= 16)
         fillAmount = cfg.fill;
-    if (cfg.flip > 0 && cfg.flip < static_cast<int>(NoteMode::count))
-        flipMode = cfg.flip;
 
     loadDemoDefaults(E());
     // As on the Tracker: pitch lanes rest while a progression plays (a set
@@ -1040,6 +1103,7 @@ void Ui::saveSlot(int slot)
 
 void Ui::loadSlot(int slot)
 {
+    heatStop(false);
     if (!library::loadSlot(slot))
     {
         say("Set " + std::to_string(slot) + " is empty");
@@ -1053,6 +1117,8 @@ void Ui::loadSlot(int slot)
 
 void Ui::scene(int s, bool save)
 {
+    if (!save)
+        heatStop(false);
     const char letter = static_cast<char>('A' + s);
     if (save)
     {
@@ -1067,6 +1133,8 @@ void Ui::scene(int s, bool save)
 
 void Ui::home(bool keep)
 {
+    if (!keep)
+        heatStop(false);
     if (keep)
         say(library::keepAsHome() ? "What's playing is home now" : "Already home");
     else
@@ -1167,6 +1235,21 @@ void Ui::update(uint32_t ms)
             act(b, true);
         }
     }
+
+    // A key change reaching its last chord: that's the key now. While a
+    // progression plays, setting the key moves its home (and the chord with
+    // it), so set the chord as the key, then stop: it stays, from this beat.
+    if (playingOneShot() && E().getProgressionSlot() == E().getProgression().count - 1)
+    {
+        P().lock();
+        const Key k = E().getActiveGlobalKey();
+        E().setGlobalKey(k);
+        E().stopProgression();
+        P().unlock();
+        say(std::string("Now in ") + rootName(k.root) + " " + scaleName(k.scale));
+    }
+
+    heatTick();
 
     // New MIDI devices (plugged in, found by a scan, opened).
     if (now - midiListAt > 3000)
@@ -1441,12 +1524,13 @@ void Ui::act(Button b, bool repeat)
             }
             else
             {
-                const Progression& p = progressionPreset(static_cast<uint8_t>(progIndex));
+                const Progression& p = progAt(progIndex);
                 if (P().isPlaying())
                     E().queueProgression(&p);
                 else
                     E().startProgression(p);
-                say(std::string("Progression: ") + p.name);
+                say(isOneShot(progIndex) ? std::string("Key change: ") + p.name + ", then it stays"
+                                         : std::string("Progression: ") + p.name);
             }
             break;
         case Button::y:
@@ -1484,16 +1568,64 @@ Engine& scratchEngine()
     return *e;
 }
 
-// The modes Flip can play in: all but SEQ (each channel's own notes).
-int nextFlipMode(int m, int d)
-{
-    const int n = static_cast<int>(NoteMode::count);
-    do
-        m = (m + d + n) % n;
-    while (static_cast<NoteMode>(m) == NoteMode::seq);
-    return m;
-}
+// How long Heat takes to build fully: 4 bars.
+uint32_t heatMs() { return static_cast<uint32_t>(16 * 60000.0f / P().getTempo()); }
 } // namespace
+
+int Ui::pulseBoostNow() const
+{
+    const int fill = held[static_cast<int>(Button::x)] ? fillAmount : 0;
+    const int h = heating ? static_cast<int>(heat * 6 + 0.5f) : 0;
+    return fill > h ? fill : h;
+}
+
+// Heat, every frame it's held: each channel from where it was toward hot.
+void Ui::heatTick()
+{
+    if (!heating)
+        return;
+    const float h = fminf(1.0f, static_cast<float>(now - heatFrom) / heatMs());
+    if (h - heat < 0.02f && h < 1)
+        return;
+    heat = h;
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        Expression x = E().getExpression(ch);
+        const Cool& c = cool[ch];
+        const int base = c.gate >= kGateLegato ? kGateLegato - 1 : c.gate;
+        const uint8_t v = static_cast<uint8_t>(c.velocity + (127 - c.velocity) * h + 0.5f);
+        const uint8_t g = static_cast<uint8_t>(fmaxf(1, base * (1 - 0.6f * h) + 0.5f));
+        const uint8_t r = static_cast<uint8_t>(c.range + static_cast<int>(2 * h + 0.5f) > 4 ? 4 : c.range + static_cast<int>(2 * h + 0.5f));
+        if (x.velocity != v || x.gate != g || x.range != r)
+        {
+            x.velocity = v;
+            x.gate = g;
+            x.range = r;
+            E().setExpression(ch, x);
+        }
+    }
+    E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
+}
+
+// Heat off: each channel back as it was (restore), or left as it is (a
+// scene or set has just replaced them).
+void Ui::heatStop(bool restore)
+{
+    if (!heating)
+        return;
+    heating = false;
+    heat = 0;
+    if (restore)
+        for (int ch = 0; ch < kChannels; ch++)
+        {
+            Expression x = E().getExpression(ch);
+            x.velocity = cool[ch].velocity;
+            x.gate = cool[ch].gate;
+            x.range = cool[ch].range;
+            E().setExpression(ch, x);
+        }
+    E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
+}
 
 bool Ui::perform(Button b) const
 {
@@ -1519,9 +1651,14 @@ void Ui::performPress(Button b)
             E().freeze(scratchEngine());
             break;
         case Button::z:
-            if (static_cast<NoteMode>(flipMode) == NoteMode::seq || flipMode >= static_cast<int>(NoteMode::count))
-                flipMode = nextFlipMode(0, 1);
-            E().setModeOverride(static_cast<int8_t>(flipMode));
+            for (int ch = 0; ch < kChannels; ch++)
+            {
+                const Expression x = E().getExpression(ch);
+                cool[ch] = {x.velocity, x.gate, x.range};
+            }
+            heating = true;
+            heatFrom = now;
+            heat = 0;
             break;
         default:
             break;
@@ -1533,7 +1670,7 @@ void Ui::performRelease(Button b)
     switch (b)
     {
         case Button::x:
-            E().setPulseBoost(0);
+            E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
             break;
         case Button::y:
             if (E().isFrozen())
@@ -1541,15 +1678,15 @@ void Ui::performRelease(Button b)
             morph = 0;
             break;
         case Button::z:
-            E().setModeOverride(-1);
+            heatStop(true);
             break;
         default:
             break;
     }
 }
 
-// While X, Y or Z is held the D-pad plays it: Fill's amount (up / down),
-// Freeze's morph (left / right), Flip's mode (left / right).
+// While X or Y is held the D-pad plays it: Fill's amount (up / down),
+// Freeze's morph (left / right). (Z, Heat, builds by itself.)
 bool Ui::performDir(Button b, bool repeat)
 {
     const bool dir = b == Button::up || b == Button::down || b == Button::left || b == Button::right;
@@ -1574,20 +1711,12 @@ bool Ui::performDir(Button b, bool repeat)
         if (!horizontal)
         {
             fillAmount = fillAmount + d < 1 ? 1 : (fillAmount + d > 16 ? 16 : fillAmount + d);
-            E().setPulseBoost(static_cast<uint8_t>(fillAmount));
+            E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
         }
         return true;
     }
-    if (held[static_cast<int>(Button::z)])
-    {
-        if (horizontal && !repeat)
-        {
-            flipMode = nextFlipMode(flipMode, d);
-            E().setModeOverride(static_cast<int8_t>(flipMode));
-        }
-        return true;
-    }
-    return false;
+    (void)repeat;
+    return heating; // the D-pad does nothing while Heat builds
 }
 
 // The header's pill while one's held: what's playing, in amber.
@@ -1602,13 +1731,8 @@ void Ui::drawPerform(Canvas& c, int x, int y, int w, int h)
         snprintf(m, sizeof(m), morph ? "FREEZE > %d.%d" : "FREEZE", morph / 1000, morph % 1000 / 100);
         text += (text.empty() ? "" : "  ") + std::string(m);
     }
-    if (E().getModeOverride() >= 0)
-    {
-        std::string name = noteModeName(static_cast<NoteMode>(E().getModeOverride()));
-        for (char& ch : name)
-            ch = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
-        text += (text.empty() ? "" : "  ") + name;
-    }
+    if (heating)
+        text += (text.empty() ? "" : "  ") + std::string("HEAT ") + std::to_string(static_cast<int>(heat * 100 + 0.5f)) + "%";
     c.rect(x, y, w, h, kPulse, 12, 52);
     char buf[64];
     snprintf(buf, sizeof(buf), "%s", text.c_str());
@@ -1823,7 +1947,7 @@ void Ui::drawHeader(Canvas& c)
         c.rect(868, by, 200, bs, kAccent, 12, 46);
         label(c, 968, cy, "^A  >B  vC  <D   A: home", kAccent, 15, Weight::bold, Align::center);
     }
-    else if (E().getPulseBoost() > 0 || E().isFrozen() || E().getModeOverride() >= 0)
+    else if (E().getPulseBoost() > 0 || E().isFrozen() || heating)
         drawPerform(c, 868, by, 200, bs);
     else
     {
@@ -2534,8 +2658,8 @@ void Ui::drawFooter(Canvas& c)
         playing = "Freeze: left / right slides the held notes toward the next ones";
     else if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
         playing = "Fill: up / down for more or fewer extra pulses";
-    else if (held[static_cast<int>(Button::z)] && E().getModeOverride() >= 0)
-        playing = "Flip: left / right picks the mode every channel plays";
+    else if (heating)
+        playing = "Heat builds while held: louder, shorter, wider, busier. Let go to cool off";
     if (playing)
     {
         label(c, kMargin + 8, cy, playing, kPulse, 22);
@@ -2549,7 +2673,7 @@ void Ui::drawFooter(Canvas& c)
 
     // The buttons, as keycaps.
     static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"L2  R2", "page"},
-                                           {"B", "mute"},       {"C", "progression"},    {"X  Y  Z", "fill freeze flip"},
+                                           {"B", "mute"},       {"C", "progression"},    {"X  Y  Z", "fill freeze heat"},
                                            {"Start", "play"}};
     static const char* const laneHints[][2] = {{"A + Pad", "edit"}, {"A + B", "clear step"}, {"L1  R1", "channel"},
                                                {"L2  R2", "page"},  {"B", "mute"},        {"Start", "play"}};

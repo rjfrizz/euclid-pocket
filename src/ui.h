@@ -125,10 +125,20 @@ class Ui
     int fxRow = 0;
 
     // Performance, held: X Fill (more pulses), Y Freeze (with a morph
-    // toward the next notes), Z Flip (every channel in one mode).
+    // toward the next notes), Z Heat (builds over 4 bars: louder, shorter,
+    // wider, busier; back as it was on letting go).
     int fillAmount = 4;
-    int flipMode = 5;  // NoteMode index; Arp up
     int morph = 0;     // Freeze's, 0..1000 a note
+    bool heating = false;
+    uint32_t heatFrom = 0;
+    float heat = 0;    // 0..1
+    struct Cool
+    {
+        uint8_t velocity, gate, range;
+    } cool[8];         // each channel's, before the heat
+    void heatTick();
+    void heatStop(bool restore);
+    int pulseBoostNow() const; // Fill's and Heat's together
     bool perform(Button b) const;
     void performPress(Button b);
     void performRelease(Button b);

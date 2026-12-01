@@ -129,8 +129,8 @@ taken as) at the bottom of the screen, for checking the mapping.
 | B | X | mute the channel |
 | C | C | progression on/off (the Prog row's), at the launch point |
 | X held | A | **Fill**: more pulses on every channel; up / down for how many (+1 to +16) |
-| Y held | S | **Freeze**: everything holds, notes ringing; left / right slides them toward the next notes; let go to carry on (while playing) |
-| Z held | D | **Flip**: every channel plays one mode (Arp, Walk, Scale...); left / right picks it |
+| Y held | S | **Freeze**: everything holds, notes ringing (at the level they were playing); left / right slides them toward the next notes; let go to carry on (while playing) |
+| Z held | D | **Heat**: builds over 4 bars: every channel louder, shorter (gate), wider (range) and busier (pulses); let go and it's back as it was |
 | L1 / R1 | Q / E | previous / next channel |
 | L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets |
 | Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
@@ -142,8 +142,8 @@ A channel's **Name** row picks a name from the engine's list (Kick, Snare,
 Bass, Pad...: the Tracker's, saved in the set), or **Sound's**: the name of
 the sound it plays. A channel's on / off is its **On** row (Settings, left column): staged, so
 it changes at the launch point; **B** mutes at once. The amber pill in the
-header shows a Fill, Freeze or Flip while it's held, and the footer what the
-D-pad does with it; Fill's amount and Flip's mode are remembered. On the
+header shows a Fill, Freeze or Heat while it's held, and the footer what the
+D-pad does with it; Fill's amount is remembered. On the
 **Set** and **Font**
 rows, A + D-pad picks a file and letting go of A loads it (a set while
 playing starts at the launch point).
@@ -160,6 +160,13 @@ entry a pulse (Notes: how many, up to 16; Order; Mode). A + left / right
 moves a note a semitone, A + up / down an octave; editing past the end adds
 notes; A + B ties a note to the one before, so they play together as a
 chord. The entry the next pulse plays is ringed in amber.
+
+**Prog** (Settings, right column) also lists **key changes** after the
+progressions: "Key: up a step", "up a 4th", "up a 5th", "up a half step",
+"up a minor 3rd", "down a step", "down a 3rd", "to rel minor", "to minor",
+"minor to major". **C** plays one once, through a chord that leads there, and
+when its last chord comes the key stays there (the Key and Scale rows show
+it). Play another from the new key to keep moving.
 
 **Pitch lanes** (Settings, right column) is the Tracker's Perform >
 Progression setting: **Off in prog** rests the channels' pitch lanes while a
