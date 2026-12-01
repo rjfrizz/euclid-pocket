@@ -112,7 +112,11 @@ const Row kChannelRows[] = {
          P().sound().setPartPreset(x.midiChannel - 1, v);
          P().unlock();
      },
-     [](Ui&, int v, char* o, size_t n) { copyText(o, n, P().sound().presetName(v)); }, 0, 0, 10,
+     [](Ui& u, int v, char* o, size_t n) {
+         const bool mono = E().getExpression(u.selectedChannel()).output == ChannelOutput::sampler;
+         copyText(o, n, P().sound().presetName(mono ? P().sound().monoSound(v) : v));
+     },
+     0, 0, 10,
      [](Ui& u) {
          const int count = P().sound().presetCount();
          const bool sampler = E().getExpression(u.selectedChannel()).output == ChannelOutput::sampler;
@@ -479,7 +483,39 @@ const Row kLaneRows[] = {
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "Scale steps" : "Semitones"); }, 0,
      static_cast<int>(ShiftUnits::count) - 1, 1, nullptr, false, [](Ui& u) { return u.selectedLane() == 0; }},
 };
-int laneRowCount(Ui& u) { return u.selectedLane() == 0 ? 4 : 3; }
+// The SEQ notes, in the Lanes page's list above the lanes (at the top of
+// it, though its index is after them): the list SEQ mode plays, one entry a
+// pulse, tied notes making a chord.
+constexpr int kNotesLane = kLaneCount;
+constexpr int kLaneListCount = kLaneCount + 1;
+int laneAt(int pos) { return pos == 0 ? kNotesLane : pos - 1; } // list position -> lane
+int lanePos(int lane) { return lane == kNotesLane ? 0 : lane + 1; }
+
+void setNoteList(int ch, const Rhythm& r, int count, uint16_t ties)
+{
+    count = count < 1 ? 1 : (count > kMaxNotes ? kMaxNotes : count);
+    E().setNotes(ch, r.notes, static_cast<uint8_t>(count), static_cast<uint16_t>(ties & ((1u << count) - 1) & ~1u));
+}
+
+const Row kNoteRows[] = {
+    {"Notes", [](Ui& u) { return static_cast<int>(E().getRhythm(u.selectedChannel()).noteCount); },
+     [](Ui& u, int v) {
+         const Rhythm r = E().getRhythm(u.selectedChannel());
+         setNoteList(u.selectedChannel(), r, v, r.tieMask);
+     },
+     fmtInt, 1, kMaxNotes, 4},
+    {"Order", [](Ui& u) { return static_cast<int>(E().getRhythm(u.selectedChannel()).direction); },
+     [](Ui& u, int v) { E().setDirection(u.selectedChannel(), static_cast<NoteDirection>(v)); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, laneValueName(LaneKind::order, static_cast<int8_t>(v))); }, 0,
+     static_cast<int>(NoteDirection::count) - 1, 1},
+    {"Mode", [](Ui& u) { return static_cast<int>(E().getRhythm(u.selectedChannel()).mode); },
+     [](Ui& u, int v) { E().setMode(u.selectedChannel(), static_cast<NoteMode>(v)); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, noteModeName(static_cast<NoteMode>(v))); }, 0,
+     static_cast<int>(NoteMode::count) - 1, 1},
+};
+
+int laneRowCount(Ui& u) { return u.selectedLane() == kNotesLane ? 3 : (u.selectedLane() == 0 ? 4 : 3); }
+const Row* laneRows(Ui& u) { return u.selectedLane() == kNotesLane ? kNoteRows : kLaneRows; }
 
 // The Mixer page: the strip a channel plays through (its part, or its
 // Mono output's), and the effects.
@@ -1481,7 +1517,28 @@ bool Ui::laneAct(Button b, bool repeat)
     }
     if (b == Button::b && editing)
     {
-        if (!laneList && laneRow > 0)
+        if (!laneList && laneRow > 0 && lane == kNotesLane)
+        {
+            // A note tied to the one before plays with it, as a chord (at most
+            // kMaxEntryNotes together).
+            const Rhythm r = E().getRhythm(channel);
+            const int i = laneCol;
+            if (i == 0 || i >= r.noteCount)
+                return true;
+            uint16_t ties = static_cast<uint16_t>(r.tieMask ^ (1u << i));
+            int run = 1;
+            for (int k = 1; k < r.noteCount; k++)
+            {
+                run = (ties & (1u << k)) ? run + 1 : 1;
+                if (run > kMaxEntryNotes)
+                {
+                    say("A chord can have up to 6 notes");
+                    return true;
+                }
+            }
+            setNoteList(channel, r, r.noteCount, ties);
+        }
+        else if (!laneList && laneRow > 0)
         {
             Expression x = E().getExpression(channel);
             laneRef(x, lane).step[(laneRow - 1) * kLaneColumns + laneCol] = lane == 0 ? 0 : kLaneNone;
@@ -1495,7 +1552,9 @@ bool Ui::laneAct(Button b, bool repeat)
     if (laneList)
     {
         if (b == Button::up || b == Button::down)
-            lane = (lane + (b == Button::down ? 1 : kLaneCount - 1)) % kLaneCount;
+            lane = laneAt((lanePos(lane) + (b == Button::down ? 1 : kLaneListCount - 1)) % kLaneListCount);
+        if (lane == kNotesLane && laneRow > 1)
+            laneRow = 1;
         else if (b == Button::right && !repeat)
             laneList = false;
         if (laneRow == 0 && laneCol >= laneRowCount(*this))
@@ -1510,7 +1569,7 @@ bool Ui::laneAct(Button b, bool repeat)
                 laneRow--;
             break;
         case Button::down:
-            if (laneRow < 2)
+            if (laneRow < (lane == kNotesLane ? 1 : 2))
                 laneRow++;
             break;
         case Button::left:
@@ -1531,7 +1590,9 @@ bool Ui::laneAct(Button b, bool repeat)
 
 void Ui::laneEdit(int delta, bool coarse)
 {
-    // In the list: on / off.
+    // In the list: on / off (the notes: nothing; they play in SEQ mode).
+    if (laneList && lane == kNotesLane)
+        return;
     if (laneList)
     {
         Expression x = E().getExpression(channel);
@@ -1542,12 +1603,30 @@ void Ui::laneEdit(int delta, bool coarse)
     }
     if (laneRow == 0)
     {
-        const Row& r = kLaneRows[laneCol];
+        const Row& r = laneRows(*this)[laneCol];
         const int hi = rowHi(*this, r);
         int v = r.get(*this) + delta * (coarse ? r.coarse : 1);
         v = v < r.lo ? r.lo : (v > hi ? hi : v);
         if (v != r.get(*this))
             r.set(*this, v);
+        return;
+    }
+
+    // A note: by a semitone, or an octave; past the end, the list grows to it.
+    if (lane == kNotesLane)
+    {
+        Rhythm r = E().getRhythm(channel);
+        const int i = laneCol;
+        int count = r.noteCount;
+        if (i >= count)
+        {
+            for (int k = count; k <= i; k++)
+                r.notes[k] = r.notes[count - 1];
+            count = i + 1;
+        }
+        int v = r.notes[i] + delta * (coarse ? 12 : 1);
+        r.notes[i] = static_cast<uint8_t>(v < 0 ? 0 : (v > 127 ? 127 : v));
+        setNoteList(channel, r, count, r.tieMask);
         return;
     }
 
@@ -1858,6 +1937,79 @@ void Ui::drawMods(Canvas& c)
 // The Lanes page: the channel's lanes in a list at the left, the one picked
 // in an editor beside it: its settings, then its 32 steps as two rows of
 // bars, the ones past its length dimmed and the one playing lit.
+// The SEQ notes' editor: Notes, Order and Mode as chips, then the notes,
+// one a cell, as bars by pitch; a note tied to the one before is joined to
+// it (a chord), and the entry the next pulse plays is ringed in amber.
+void Ui::drawNotes(Canvas& c, int ex, int ew, int h)
+{
+    char buf[48];
+    const bool editing = held[static_cast<int>(Button::a)];
+    const Rhythm r = E().getRhythm(channel);
+    const bool seq = r.mode == NoteMode::seq;
+    c.rect(ex, kPanelY, ew, h, kCard, 16);
+    const int hy = kPanelY + 34;
+    const int tx = ex + 24 + label(c, ex + 24, hy, "Notes", kText, kBody, Weight::bold);
+    label(c, tx + 16, hy, seq ? "SEQ plays these, one a pulse; tied notes play together"
+                              : "Only heard in SEQ mode: set Mode to SEQ",
+          seq ? kDim : kPulse, 18);
+
+    int cx = ex + 16;
+    const int chipY = kPanelY + 64, chipH = 44;
+    for (int i = 0; i < 3; i++)
+    {
+        const Row& row = kNoteRows[i];
+        const bool here = !laneList && laneRow == 0 && laneCol == i;
+        row.fmt(*this, row.get(*this), buf, sizeof(buf));
+        const int lw = c.textWidth(row.label, 16), vw = c.textWidth(buf, 20, Weight::bold);
+        const int w = lw + vw + 44;
+        c.rect(cx, chipY, w, chipH, here ? kAccent : kBg, 12, here ? (editing ? 70 : 40) : 255);
+        label(c, cx + 16, chipY + chipH / 2, row.label, here ? kAccent : kDim, 16);
+        label(c, cx + 28 + lw, chipY + chipH / 2, buf, here && editing ? kHead : kText, 20, Weight::bold);
+        cx += w + 10;
+    }
+
+    // The next entry's notes.
+    const uint8_t next = E().getNextNoteIndex(channel);
+    const int nextFrom = entryStart(r, next), nextTo = nextFrom + entryLength(r, next);
+    const bool playing = P().isPlaying() && seq;
+
+    const int gx = ex + 24, gw = ew - 48, cellGap = 8;
+    const int cw = (gw - (kMaxNotes - 1) * cellGap) / kMaxNotes;
+    const int top = chipY + chipH + 22;
+    const int cellH = kPanelY + h - 20 - top - 36;
+    for (int i = 0; i < kMaxNotes; i++)
+    {
+        const int px = gx + i * (cw + cellGap);
+        const bool inside = i < r.noteCount;
+        const bool here = !laneList && laneRow == 1 && laneCol == i;
+        const bool tied = inside && i > 0 && (r.tieMask & (1u << i));
+        if (tied) // joined to the one before
+            c.rect(px - cellGap - 2, top + cellH / 2 - 3, cellGap + 4, 6, kAccent, 3);
+        if (here)
+            c.rect(px - 3, top - 3, cw + 6, cellH + 6, kAccent, 12, editing ? 255 : 170);
+        else if (playing && inside && i >= nextFrom && i < nextTo)
+            c.rect(px - 3, top - 3, cw + 6, cellH + 6, kPulse, 12, 160);
+        c.rect(px, top, cw, cellH, inside ? kStep : kBg, 10);
+        if (!inside)
+        {
+            label(c, px + cw / 2, top + cellH - 17, "-", kFaint, 15, Weight::bold, Align::center);
+            continue;
+        }
+        // A bar by pitch: C1 (24) at the bottom to C8 (96) at the top.
+        const int n = r.notes[i];
+        const int barTop = top + 26, barBot = top + cellH - 34;
+        const int len = (n < 24 ? 0 : (n > 96 ? 72 : n - 24)) * (barBot - barTop) / 72;
+        c.rect(px + 6, barBot - len - 4, cw - 12, 8, seq ? kPulse : kDim, 4);
+        c.rect(px + cw / 2 - 1, barBot - len + 4, 2, len > 4 ? len - 4 : 0, kFaint);
+        snprintf(buf, sizeof(buf), "%d", i + 1);
+        label(c, px + cw / 2, top + 14, buf, kDim, 13, Weight::bold, Align::center);
+        noteName(n, buf, sizeof(buf));
+        label(c, px + cw / 2, top + cellH - 17, buf, here && editing ? kHead : kText, 15, Weight::bold, Align::center);
+    }
+    label(c, gx, top + cellH + 22,
+          "A + left / right: a semitone.  A + up / down: an octave.  A + B: tie to the note before (a chord).", kDim, 15);
+}
+
 void Ui::drawLanes(Canvas& c)
 {
     char buf[48];
@@ -1869,19 +2021,37 @@ void Ui::drawLanes(Canvas& c)
 
     // The list.
     c.rect(kMargin, kPanelY, listW, h, kCard, 16);
-    const int line = (h - 2 * kPanelPad) / kLaneCount;
-    for (int l = 0; l < kLaneCount; l++)
+    const int line = (h - 2 * kPanelPad) / kLaneListCount;
+    const Rhythm rhythm = E().getRhythm(channel);
+    const bool seq = rhythm.mode == NoteMode::seq;
+    for (int pos = 0; pos < kLaneListCount; pos++)
     {
-        const LaneRef r = laneRef(x, l);
-        const int top = kPanelY + kPanelPad + l * line;
+        const int l = laneAt(pos);
+        const int top = kPanelY + kPanelPad + pos * line;
         const bool here = l == lane;
+        bool on;
+        if (l == kNotesLane)
+        {
+            on = seq;
+            snprintf(buf, sizeof(buf), seq ? "SEQ  %d notes" : "%d notes (in SEQ)", rhythm.noteCount);
+        }
+        else
+        {
+            const LaneRef r = laneRef(x, l);
+            on = *r.on;
+            snprintf(buf, sizeof(buf), "%s  %d steps", on ? "On" : "Off", *r.length);
+        }
         if (here)
             c.rect(kMargin + 8, top + 4, listW - 16, line - 8, kAccent, 10, laneList ? (editing ? 64 : 46) : 20);
-        c.rect(kMargin + 24, top + line / 2 - 5, 10, 10, *r.on ? kAccent : kFaint, 5);
-        label(c, kMargin + 46, top + line / 2 - 11, kLaneNames[l], here ? kText : kSoft, 22,
+        c.rect(kMargin + 24, top + line / 2 - 5, 10, 10, on ? kAccent : kFaint, 5);
+        label(c, kMargin + 46, top + line / 2 - 10, l == kNotesLane ? "Notes" : kLaneNames[l], here ? kText : kSoft, 21,
               here ? Weight::bold : Weight::regular);
-        snprintf(buf, sizeof(buf), "%s  %d steps", *r.on ? "On" : "Off", *r.length);
-        label(c, kMargin + 46, top + line / 2 + 15, buf, kDim, 16);
+        label(c, kMargin + 46, top + line / 2 + 14, buf, kDim, 15);
+    }
+    if (lane == kNotesLane)
+    {
+        drawNotes(c, ex, ew, h);
+        return;
     }
 
     // The editor: its name, what it does, and whether a progression is
@@ -1998,7 +2168,7 @@ void Ui::drawMixer(Canvas& c)
         snprintf(buf, sizeof(buf), "%d", ch + 1);
         label(c, x0 + 14, kPanelY + 24, buf, here ? kAccent : kText, 22, Weight::bold);
         const Expression x = E().getExpression(ch);
-        const int sound = s < Sound::kParts ? snd.partPreset(s) : x.instrument;
+        const int sound = s < Sound::kParts ? snd.partPreset(s) : snd.monoSound(x.instrument);
         snprintf(buf, sizeof(buf), "%s", snd.presetName(sound));
         fit(c, buf, sw - 20, 14);
         label(c, x0 + 10, kPanelY + 50, buf, kSoft, 14);
@@ -2102,7 +2272,7 @@ void Ui::drawSynth(Canvas& c)
     {
         c.rect(kMargin, kPanelY, kWidth - 2 * kMargin, h, kCard, 16);
         const Expression x = E().getExpression(channel);
-        const int sound = s < Sound::kParts ? snd.partPreset(s) : x.instrument;
+        const int sound = s < Sound::kParts ? snd.partPreset(s) : snd.monoSound(x.instrument);
         snprintf(buf, sizeof(buf), "Channel %d plays %s, not the synth.", channel + 1, snd.presetName(sound));
         label(c, kMargin + 32, kPanelY + 60, buf, kText, kBody, Weight::bold);
         label(c, kMargin + 32, kPanelY + 104,

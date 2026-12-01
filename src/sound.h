@@ -90,6 +90,10 @@ class Sound
     const char* presetName(int index) const;
     int firstSynth() const { return fontCount(); }
     int firstSample() const { return fontCount() + synth::presetCount(); }
+    // A Mono output's sound: its own order, samples first, then the synth's
+    // presets, then the SoundFont's, so a sample stays the same sound
+    // whatever SoundFont is loaded (and within the engine's 48).
+    int monoSound(int instrument) const;
     int partPreset(int part) const;
     void setPartPreset(int part, int index);
     // A part's sample instrument by name, for saving ("" for a preset).

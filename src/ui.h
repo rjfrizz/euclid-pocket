@@ -169,6 +169,7 @@ class Ui
     void drawFooter(Canvas& c);
     void drawMods(Canvas& c);
     void drawLanes(Canvas& c);
+    void drawNotes(Canvas& c, int ex, int ew, int h);
     void drawMixer(Canvas& c);
     void moveRow(int& r, const Row* rows, int count, int d);
     bool laneAct(Button b, bool repeat); // the Lanes page's buttons; true if it took it

@@ -170,6 +170,19 @@ int Sound::partPreset(int part) const
     return fontPreset[part];
 }
 
+int Sound::monoSound(int i) const
+{
+    const int samplesN = sampleCount(), synthN = synth::presetCount();
+    if (i < 0)
+        i = 0;
+    if (i < samplesN)
+        return firstSample() + i;
+    if (i < samplesN + synthN)
+        return firstSynth() + i - samplesN;
+    i -= samplesN + synthN;
+    return fontCount() > 0 ? i % fontCount() : firstSynth();
+}
+
 void Sound::loadSynth(int s, int preset)
 {
     synthPreset[s] = preset;
@@ -294,10 +307,7 @@ void Sound::samplerOn(int ch, int presetIndex, int note, int velocity)
         return;
     samplerOff(ch);
     const int s = kParts + ch;
-    const int count = presetCount();
-    if (count <= 0)
-        return;
-    presetIndex %= count;
+    presetIndex = monoSound(presetIndex);
     if (presetIndex >= firstSample())
         sampleOn(s, presetIndex - firstSample(), note, velocity);
     else if (presetIndex >= firstSynth())

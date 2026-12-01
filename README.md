@@ -15,7 +15,9 @@ so a Tracker set (`Sets/*.eus`) plays here.
   put them in `sounds/`. Each of the engine's MIDI channels 1-16 is a *part*
   playing one preset of the SoundFont, like a multitimbral GM module; a
   channel's **Sound** row picks its part's preset. Sampler-output channels
-  ("Mono") pick a preset per channel instead, one note at a time.
+  ("Mono") pick a sound per channel instead, one note at a time; their list
+  starts with the samples, then the synth's presets, then the SoundFont's,
+  so a sample stays the same whatever SoundFont is loaded.
 - **The synth** (built in; listed after the SoundFont's presets): about 30
   presets to start from. Keys and mallets (FM Piano, E-Piano, Bell, Glass,
   Marimba, Kalimba, Clav, Organ), plucks, basses (Sub, Saw, Acid, Reese, FM),
@@ -151,7 +153,13 @@ Mod amount / Mod rate, CC, Delay and Fade for MIDI CC and Fine pitch. With a
 CC moves the part's strip on the Mixer page (see Mixer and effects), and
 other CCs reach the SoundFont (expression 11, sustain 64).
 
-**Lanes** lists the channel's lanes at the left: Pitch (the Shift lane:
+**Lanes** starts with the channel's **Notes**: the list SEQ mode plays, one
+entry a pulse (Notes: how many, up to 16; Order; Mode). A + left / right
+moves a note a semitone, A + up / down an octave; editing past the end adds
+notes; A + B ties a note to the one before, so they play together as a
+chord. The entry the next pulse plays is ringed in amber.
+
+Below it are the lanes: Pitch (the Shift lane:
 semitones or scale steps added to the notes) and Mode, Division, Order,
 Chord, Sample and Pulses (each step sets that setting, or `-` for the
 channel's own). Right goes into the one picked: its On, Length, Advance (and
