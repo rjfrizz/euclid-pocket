@@ -226,6 +226,12 @@ const Row kGlobalRows[] = {
      [](Ui&, int v) { E().setProgressionVoicing(static_cast<ProgVoicing>(v)); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, voicingName(v)); }, 0,
      static_cast<int>(ProgVoicing::count) - 1, 1},
+    // The Tracker's Perform > Progression "Pitch lanes": the channels' pitch
+    // (Shift) lanes off while a progression plays, so they don't fight its
+    // chords. Saved in the set.
+    {"Pitch lanes", [](Ui&) { return E().getProgressionMutesLanes() ? 1 : 0; },
+     [](Ui&, int v) { E().setProgressionMutesLanes(v != 0); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "Off in prog" : "Play"); }, 0, 1, 1},
     {"Launch", [](Ui&) { return static_cast<int>(E().getLaunch()); },
      [](Ui&, int v) { E().setLaunch(static_cast<Launch>(v)); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, launchName(static_cast<Launch>(v))); }, 0,
@@ -1014,6 +1020,9 @@ void Ui::loadState()
         flipMode = cfg.flip;
 
     loadDemoDefaults(E());
+    // As on the Tracker: pitch lanes rest while a progression plays (a set
+    // saved with it says which).
+    E().setProgressionMutesLanes(true);
     int si = -1;
     for (size_t i = 0; i < sets.size(); i++)
         if (sets[i] == "pocket.eus")

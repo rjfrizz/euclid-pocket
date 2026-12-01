@@ -159,6 +159,11 @@ moves a note a semitone, A + up / down an octave; editing past the end adds
 notes; A + B ties a note to the one before, so they play together as a
 chord. The entry the next pulse plays is ringed in amber.
 
+**Pitch lanes** (Settings, right column) is the Tracker's Perform >
+Progression setting: **Off in prog** rests the channels' pitch lanes while a
+progression plays, so they don't fight its chords; **Play** keeps them.
+It's saved in the set (and starts as Off in prog).
+
 Below it are the lanes: Pitch (the Shift lane:
 semitones or scale steps added to the notes) and Mode, Division, Order,
 Chord, Sample and Pulses (each step sets that setting, or `-` for the
