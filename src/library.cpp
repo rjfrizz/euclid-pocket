@@ -1,0 +1,254 @@
+#include "library.h"
+
+#include "euclid/euclidSets.h"
+#include "player.h"
+
+#include <filesystem>
+#include <fstream>
+#include <string.h>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace euclid;
+
+namespace library
+{
+namespace
+{
+Engine& E() { return euclidEngine; }
+
+std::string dir;
+int slotOfState = 0;
+uint32_t changeAtSlot = 0;
+
+uint8_t sceneImage[kScenes][kSetFileSize];
+uint16_t sceneLength[kScenes] = {};
+uint8_t homeImage[kSetFileSize];
+uint16_t homeLength = 0;
+int playing = -1;
+
+// Scenes file (the Tracker's, version 1):
+//   'E' 'U' 'S' 'N', version (1), scene count (4), 2 reserved
+//   per scene: length (2 bytes, little-endian; 0 = empty), then a set image
+//   CRC-32 of all that (little-endian)
+constexpr uint8_t kScenesVersion = 1;
+
+bool readFile(const std::string& path, std::vector<uint8_t>& out)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f)
+        return false;
+    out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    return true;
+}
+
+// Written beside, then renamed over: a crash leaves the old file whole.
+bool writeFile(const std::string& path, const uint8_t* data, size_t n)
+{
+    const std::string temp = path + ".tmp";
+    {
+        std::ofstream f(temp, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(n));
+        if (!f)
+            return false;
+    }
+    std::error_code ec;
+    fs::rename(temp, path, ec);
+    return !ec;
+}
+
+bool readScenes(const std::string& path)
+{
+    for (uint16_t& l : sceneLength)
+        l = 0;
+    std::vector<uint8_t> b;
+    if (!readFile(path, b) || b.size() < 12)
+        return false;
+    const size_t n = b.size();
+    uint32_t crc = 0;
+    for (int i = 0; i < 4; i++)
+        crc |= static_cast<uint32_t>(b[n - 4 + i]) << (8 * i);
+    if (crc != crc32(b.data(), n - 4) || memcmp(b.data(), "EUSN", 4) != 0 || b[4] != kScenesVersion)
+        return false;
+    size_t at = 8;
+    for (int s = 0; s < kScenes && s < b[5]; s++)
+    {
+        if (at + 2 > n - 4)
+            return false;
+        const uint16_t len = static_cast<uint16_t>(b[at] | (b[at + 1] << 8));
+        at += 2;
+        if (len > kSetFileSize || at + len > n - 4)
+            return false;
+        memcpy(sceneImage[s], b.data() + at, len);
+        sceneLength[s] = len;
+        at += len;
+    }
+    return true;
+}
+
+bool writeScenes(const std::string& path)
+{
+    std::vector<uint8_t> b = {'E', 'U', 'S', 'N', kScenesVersion, kScenes, 0, 0};
+    for (int s = 0; s < kScenes; s++)
+    {
+        b.push_back(static_cast<uint8_t>(sceneLength[s]));
+        b.push_back(static_cast<uint8_t>(sceneLength[s] >> 8));
+        b.insert(b.end(), sceneImage[s], sceneImage[s] + sceneLength[s]);
+    }
+    const uint32_t crc = crc32(b.data(), b.size());
+    for (int i = 0; i < 4; i++)
+        b.push_back(static_cast<uint8_t>(crc >> (8 * i)));
+    return writeFile(path, b.data(), b.size());
+}
+
+bool readSet(const std::string& path, uint8_t* slot)
+{
+    std::vector<uint8_t> b;
+    return readFile(path, b) && b.size() <= kSetFileSize && deserializeSet(E(), b.data(), b.size(), slot);
+}
+
+// A scene or home is the music: how things launch, freeze and layer stay.
+bool loadImage(const uint8_t* image, size_t length)
+{
+    const Launch launch = E().getLaunch();
+    const FreezeLength freeze = E().getFreezeLength();
+    const bool layer = E().getLayer();
+    const bool ok = deserializeSet(E(), image, length);
+    E().setLaunch(launch);
+    E().setFreezeLength(freeze);
+    E().setLayer(layer);
+    return ok;
+}
+
+std::string current(const char* ext) { return (fs::path(dir) / (std::string("current") + ext)).string(); }
+} // namespace
+
+void init(const std::string& setsDir)
+{
+    dir = setsDir;
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+}
+
+std::string slotPath(int slot, const char* extension)
+{
+    return (fs::path(dir) / ("set" + std::to_string(slot) + extension)).string();
+}
+
+bool boot()
+{
+    uint8_t slot = 0;
+    const bool ok = readSet(current(".eus.tmp"), &slot) || readSet(current(".eus"), &slot) ||
+                    readSet((fs::path(dir) / "pocket.eus").string(), &slot);
+    if (ok)
+        slotOfState = slot;
+    readScenes(current(".scn"));
+    // A progression starts when it's played (or a scene brings it), not at
+    // start-up, as on the Tracker.
+    E().stopProgression();
+    changeAtSlot = E().getChangeCount();
+    return ok;
+}
+
+void autosave()
+{
+    uint8_t buf[kSetFileSize];
+    size_t n = kSetFileSize;
+    if (playing >= 0 && homeLength == kSetFileSize)
+        memcpy(buf, homeImage, kSetFileSize);
+    else
+        n = serializeSet(E(), static_cast<uint8_t>(slotOfState), buf, sizeof(buf));
+    if (n)
+        writeFile(current(".eus"), buf, n);
+    writeScenes(current(".scn"));
+}
+
+bool saveSlot(int slot)
+{
+    if (slot < 1 || slot > kSlots)
+        return false;
+    uint8_t buf[kSetFileSize];
+    const size_t n = serializeSet(E(), static_cast<uint8_t>(slot), buf, sizeof(buf));
+    if (!n || !writeFile(slotPath(slot, ".eus"), buf, n))
+        return false;
+    writeScenes(slotPath(slot, ".scn"));
+    slotOfState = slot;
+    changeAtSlot = E().getChangeCount();
+    autosave(); // so the working copy remembers its slot
+    return true;
+}
+
+bool loadSlot(int slot)
+{
+    if (slot < 1 || slot > kSlots || !readSet(slotPath(slot, ".eus"), nullptr))
+        return false;
+    readScenes(slotPath(slot, ".scn")); // none there: no scenes
+    playing = -1; // a loaded set is the new home
+    slotOfState = slot;
+    changeAtSlot = E().getChangeCount();
+    return true;
+}
+
+bool slotExists(int slot)
+{
+    std::error_code ec;
+    return slot >= 1 && slot <= kSlots && fs::exists(slotPath(slot, ".eus"), ec);
+}
+
+int currentSlot() { return slotOfState; }
+bool editedSinceSlot() { return E().getChangeCount() != changeAtSlot; }
+
+bool saveScene(int s, bool withProgression)
+{
+    if (s < 0 || s >= kScenes)
+        return false;
+    const size_t n = serializeSet(E(), 0, sceneImage[s], sizeof(sceneImage[s]), withProgression);
+    sceneLength[s] = static_cast<uint16_t>(n);
+    return n > 0;
+}
+
+bool recallScene(int s)
+{
+    if (s < 0 || s >= kScenes || sceneLength[s] == 0)
+        return false;
+    // Leaving home: keep it to come back to, with what's playing.
+    if (playing < 0)
+    {
+        homeLength = static_cast<uint16_t>(
+            serializeSet(E(), static_cast<uint8_t>(slotOfState), homeImage, sizeof(homeImage), true));
+        if (!homeLength)
+            return false;
+    }
+    if (!loadImage(sceneImage[s], sceneLength[s]))
+        return false;
+    playing = s;
+    return true;
+}
+
+bool hasScene(int s) { return s >= 0 && s < kScenes && sceneLength[s] > 0; }
+
+bool returnHome()
+{
+    if (playing < 0)
+        return false;
+    playing = -1;
+    return homeLength > 0 && loadImage(homeImage, homeLength);
+}
+
+bool keepAsHome()
+{
+    if (playing < 0)
+        return false;
+    playing = -1;
+    return true;
+}
+
+int activeScene() { return playing; }
+
+void setLoaded()
+{
+    playing = -1;
+    slotOfState = 0;
+    changeAtSlot = E().getChangeCount();
+}
+} // namespace library

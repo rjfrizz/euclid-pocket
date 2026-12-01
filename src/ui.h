@@ -105,8 +105,8 @@ class Ui
     uint32_t messageUntil = 0;
 
     // Pages, L2 / R2: the settings, the selected channel's modulators, its
-    // lanes, the mixer, its synth sound.
-    static constexpr int kPages = 5;
+    // lanes, the mixer, its synth sound, the sets and scenes.
+    static constexpr int kPages = 6;
     int page = 0;
     int mod = 0;    // the modulator picked (A-D)
     int modRow = 0; // its row, an index into the modulator rows (some hidden)
@@ -142,6 +142,19 @@ class Ui
     void synthAdjust(int delta, bool coarse);
     void drawSynth(Canvas& c);
     void drawCell(Canvas& c, const char* label, const char* value, int x0, int top, int w, bool here);
+
+    // Sets page: the cursor (slots in columns 0-3, rows 0-1; Home, then
+    // scenes A B / C D in columns 4-5, rows 0-2), and A pressed there
+    // waiting for its release (A + B saves instead).
+    int setsCol = 0;
+    int setsRow = 0;
+    bool setsArmed = false;
+    void saveSlot(int slot);
+    void loadSlot(int slot);
+    void scene(int s, bool save);
+    void home(bool keep);
+    void setsAction(bool save);
+    void drawSets(Canvas& c);
 
     // MIDI out: the devices to choose from, refreshed now and then.
     std::vector<std::string> midiList;

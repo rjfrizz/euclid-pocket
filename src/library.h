@@ -1,0 +1,51 @@
+#pragma once
+
+#include <stdint.h>
+#include <string>
+
+// Sets and scenes, kept as the Tracker keeps them, in the same files, so a
+// Sets/ folder copied between the two carries everything:
+//
+//   sets/current.eus, current.scn   the working state and its scenes
+//   sets/set1.eus .. set8.eus       the 8 set slots
+//   sets/set1.scn .. set8.scn       each slot's scenes
+//
+// Scenes A-D are snapshots of the 8 channels and the key. Recalling one
+// lands at the next launch point; what was playing before the first recall
+// is home, to go back to, and edits made in a scene don't change it (or the
+// scene, unless it's saved again). Loading a slot brings its scenes, and the
+// slot becomes home. Launch, freeze length and layer stay as they are.
+//
+// The engine only: the Pocket's sounds and mix beside a slot (setN.pocket)
+// are the screen's to read and write.
+namespace library
+{
+constexpr int kSlots = 8;
+constexpr int kScenes = 4;
+
+void init(const std::string& setsDir);
+// At start: the working state and its scenes (current.eus, else the
+// Pocket's older pocket.eus). False if there's none.
+bool boot();
+// On quit and when Android puts the app away: the working state (home, if a
+// scene is playing) and its scenes.
+void autosave();
+
+bool saveSlot(int slot); // 1-8
+bool loadSlot(int slot);
+bool slotExists(int slot);
+std::string slotPath(int slot, const char* extension); // ".eus", ".scn", ".pocket"
+int currentSlot();      // the slot the working state came from or went to, 0 if none
+bool editedSinceSlot(); // changed since that save or load
+
+bool saveScene(int scene, bool withProgression = false); // 0-3
+bool recallScene(int scene); // false if it's empty
+bool hasScene(int scene);
+bool returnHome(); // false if no scene was playing
+bool keepAsHome(); // what's playing becomes home
+int activeScene(); // -1: home
+
+// After a set file is loaded some other way (the Set row): it's the new
+// home, its scenes stay, and it's no slot's.
+void setLoaded();
+} // namespace library

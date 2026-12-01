@@ -17,7 +17,7 @@ LDLIBS += -framework CoreMIDI -framework CoreFoundation
 endif
 
 SRC = src/main_sdl.cpp src/sdl_canvas.cpp src/ui.cpp src/player.cpp src/sound.cpp src/tsf_impl.cpp \
-      src/fx.cpp src/samples.cpp src/midi.cpp src/synth.cpp \
+      src/fx.cpp src/samples.cpp src/midi.cpp src/synth.cpp src/library.cpp \
       $(ENGINE)/euclid/euclidEngine.cpp $(ENGINE)/euclid/euclidSets.cpp
 OBJ = $(patsubst %.cpp,build/%.o,$(notdir $(SRC)))
 

@@ -132,7 +132,9 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Y held | S | **Freeze**: everything holds, notes ringing; left / right slides them toward the next notes; let go to carry on (while playing) |
 | Z held | D | **Flip**: every channel plays one mode (Arp, Walk, Scale...); left / right picks it |
 | L1 / R1 | Q / E | previous / next channel |
-| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth |
+| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets |
+| Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
+| Select + A | Tab + Z | back home from a scene |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
@@ -181,13 +183,24 @@ right moves along them, up / down through the settings.
 synth's): four cards, left / right between them, A + D-pad to change a
 setting, A + B back to the preset.
 
+**Sets** has the 8 set slots and the scenes, as the Tracker keeps them:
+**A** (on letting go) loads a slot or launches a scene, **A + B** saves what's
+playing into it. Scenes A-D are snapshots of all 8 channels and the key;
+launching one lands at the launch point, and what was playing before is
+**Home** (A on it goes back; A + B keeps what's playing as home). A slot
+saves with its scenes, and loading it brings them.
+
 Edits are heard straight away (rhythm and key changes at the launch point,
 as on the Tracker with Shift held).
 
 ## Files
 
-- `sets/` - set files (`.eus`). `pocket.eus` is saved on quit (and when
-  Android puts the app in the background) and loaded at start. **Save**
+- `sets/` - set files (`.eus`), as on the Tracker's card: `current.eus` and
+  `current.scn` (the working state and its scenes, saved on quit and when
+  Android puts the app away, loaded at start), and the slots `set1.eus` to
+  `set8.eus` with their scenes (`set1.scn`...) and the Pocket's sounds and
+  mix (`set1.pocket`...). (Older versions kept the working state in
+  `pocket.eus`; it's read once if there's no `current.eus`.) **Save**
   (Settings, right column; A + right, let go) saves the set as a new
   `pocket-NNN.eus`, or over the one loaded, with a `.pocket` file beside it
   holding its tempo, sounds, mix and effects; loading the set brings those
@@ -199,9 +212,9 @@ as on the Tracker with Shift held).
 
 ### With the Tracker
 
-A set file is the Tracker's own (the same code writes it), so sets go both
-ways: copy a `.eus` from here into the Tracker's `Sets/` folder (named
-`set1.eus` to `set8.eus` for its slots) or from there into `sets/` here. A
+A set file is the Tracker's own (the same code writes it), and the Pocket
+keeps them as the Tracker does, so copying the whole `Sets/` folder either
+way carries the working state, the 8 slots and every scene. A
 set carries the 8 channels (rhythms, notes, modes, chords, modulators,
 lanes), the key and the progression. It doesn't carry the tempo (on the
 Tracker that's the project's), and the Tracker ignores the `.pocket` file.

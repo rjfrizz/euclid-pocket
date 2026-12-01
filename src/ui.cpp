@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "euclid/euclidSets.h"
+#include "library.h"
 #include "midi.h"
 #include "player.h"
 #include "scales.h"
@@ -870,6 +871,7 @@ void Ui::init(const std::string& dataDir)
 {
     dir = dataDir;
     E().setImmediate(true); // edits play at the next launch point, no Rec step
+    library::init((fs::path(dir) / "sets").string());
     scanFiles();
     const std::string report = loadSampleFolder();
     loadState();
@@ -950,11 +952,12 @@ void Ui::loadSet(int index)
         return;
     }
     setIndex = index;
+    library::setLoaded();
     // Saved here with its sounds and mix: those too.
     fs::path side = path;
     side.replace_extension(".pocket");
     std::error_code ec;
-    if (sets[index] != "pocket.eus" && fs::exists(side, ec))
+    if (sets[index] != "pocket.eus" && sets[index] != "current.eus" && fs::exists(side, ec))
         applyConfig(*this, readConfig(side));
     say("Set " + path.stem().string() + (P().isPlaying() ? " at the launch point" : ""));
 }
@@ -989,15 +992,7 @@ void Ui::saveState()
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
         c << "perform " << fillAmount << " " << flipMode << "\n";
     }
-    uint8_t buf[8192];
-    const size_t len = serializeSet(E(), 0, buf, sizeof(buf), true);
-    if (len)
-    {
-        std::error_code ec;
-        fs::create_directories(fs::path(dir) / "sets", ec);
-        std::ofstream s(fs::path(dir) / "sets" / "pocket.eus", std::ios::binary);
-        s.write(reinterpret_cast<const char*>(buf), static_cast<std::streamsize>(len));
-    }
+    library::autosave(); // sets/current.eus and current.scn, as the Tracker's
 }
 
 void Ui::loadState()
@@ -1023,14 +1018,60 @@ void Ui::loadState()
     // As on the Tracker: pitch lanes rest while a progression plays (a set
     // saved with it says which).
     E().setProgressionMutesLanes(true);
-    int si = -1;
-    for (size_t i = 0; i < sets.size(); i++)
-        if (sets[i] == "pocket.eus")
-            si = static_cast<int>(i);
-    if (si < 0 && !sets.empty())
-        si = 0;
-    if (si >= 0)
-        loadSet(si);
+    // The working state and its scenes; the first time, a set that's there.
+    if (!library::boot() && !sets.empty())
+        loadSet(0);
+}
+
+// A set slot: the set and its scenes (library), and the sounds and mix the
+// Pocket keeps beside it.
+void Ui::saveSlot(int slot)
+{
+    if (!library::saveSlot(slot))
+    {
+        say("Couldn't save set " + std::to_string(slot));
+        return;
+    }
+    std::ofstream c(library::slotPath(slot, ".pocket"));
+    writeConfig(*this, c);
+    scanFiles();
+    say("Saved set " + std::to_string(slot) + ", with its scenes");
+}
+
+void Ui::loadSlot(int slot)
+{
+    if (!library::loadSlot(slot))
+    {
+        say("Set " + std::to_string(slot) + " is empty");
+        return;
+    }
+    std::error_code ec;
+    if (fs::exists(library::slotPath(slot, ".pocket"), ec))
+        applyConfig(*this, readConfig(library::slotPath(slot, ".pocket")));
+    say("Set " + std::to_string(slot) + (P().isPlaying() ? " at the launch point" : ""));
+}
+
+void Ui::scene(int s, bool save)
+{
+    const char letter = static_cast<char>('A' + s);
+    if (save)
+    {
+        library::saveScene(s);
+        say(std::string("Scene ") + letter + " saved");
+    }
+    else if (library::recallScene(s))
+        say(std::string("Scene ") + letter + (P().isPlaying() ? " at the launch point" : ""));
+    else
+        say(std::string("Scene ") + letter + " is empty: A + B on it saves what's playing");
+}
+
+void Ui::home(bool keep)
+{
+    if (keep)
+        say(library::keepAsHome() ? "What's playing is home now" : "Already home");
+    else
+        say(library::returnHome() ? std::string("Home") + (P().isPlaying() ? " at the launch point" : "")
+                                  : "Already home");
 }
 
 void Ui::saveSet(bool asNew)
@@ -1089,6 +1130,8 @@ void Ui::press(Button b)
     lastButton = b;
     heldMs[i] = now;
     nextRepeat[i] = now + 350;
+    if (b == Button::a && page == 5)
+        setsArmed = true; // loads or launches on release, unless B saves first
     act(b, false);
 }
 
@@ -1099,6 +1142,11 @@ void Ui::release(Button b)
         return;
     held[i] = false;
     performRelease(b);
+    if (b == Button::a && page == 5 && setsArmed)
+    {
+        setsArmed = false;
+        setsAction(false);
+    }
     if (b == Button::a && pending && pendingRow)
     {
         pending = false;
@@ -1174,6 +1222,23 @@ void Ui::moveModRow(int d)
     }
 }
 
+// The Sets page's A (on release) or A + B (save) on what's picked.
+void Ui::setsAction(bool save)
+{
+    if (setsCol < 4)
+    {
+        const int slot = setsRow * 4 + setsCol + 1;
+        if (save)
+            saveSlot(slot);
+        else
+            loadSlot(slot);
+    }
+    else if (setsRow == 0)
+        home(save);
+    else
+        scene((setsRow - 1) * 2 + (setsCol - 4), save);
+}
+
 // Up or down a list of rows, round the ends, past the ones hidden.
 void Ui::moveRow(int& r, const Row* rows, int count, int d)
 {
@@ -1225,8 +1290,49 @@ void Ui::adjust(int delta, bool coarse)
 void Ui::act(Button b, bool repeat)
 {
     const bool editing = held[static_cast<int>(Button::a)];
+    // Select + D-pad: scenes A-D from any page; Select + A: home.
+    if (held[static_cast<int>(Button::select)] && !repeat)
+    {
+        const int s = b == Button::up ? 0 : (b == Button::right ? 1 : (b == Button::down ? 2 : (b == Button::left ? 3 : -1)));
+        if (s >= 0)
+        {
+            scene(s, false);
+            return;
+        }
+        if (b == Button::a)
+        {
+            setsArmed = false;
+            home(false);
+            return;
+        }
+    }
     if (performDir(b, repeat))
         return;
+    if (page == 5)
+    {
+        if (b == Button::b && editing)
+        {
+            setsArmed = false;
+            setsAction(true);
+            return;
+        }
+        const bool dir = b == Button::up || b == Button::down || b == Button::left || b == Button::right;
+        if (dir && !editing)
+        {
+            if (b == Button::left && setsCol > 0)
+                setsCol--;
+            else if (b == Button::right && setsCol < 5)
+                setsCol++;
+            else if (b == Button::up && setsRow > 0)
+                setsRow--;
+            else if (b == Button::down)
+                setsRow++;
+            setsRow = setsRow > (setsCol < 4 ? 1 : 2) ? (setsCol < 4 ? 1 : 2) : setsRow;
+            return;
+        }
+        if (dir)
+            return;
+    }
     if (!repeat && perform(b))
     {
         performPress(b);
@@ -1693,25 +1799,31 @@ void Ui::drawHeader(Canvas& c)
     const Key k = E().getActiveGlobalKey();
     x = 280;
     x += label(c, x, cy, rootName(k.root), kText, kBody, Weight::bold);
-    const int tabsX = 484, tabW = 74;
+    const int tabsX = 440, tabW = 70;
     snprintf(buf, sizeof(buf), "%s", scaleName(k.scale));
     fit(c, buf, tabsX - 20 - (x + 10), kBody);
     label(c, x + 10, cy, buf, kSoft, kBody);
 
     // The pages (L2 / R2).
-    static const char* const pages[kPages] = {"Settings", "Mods", "Lanes", "Mixer", "Synth"};
+    static const char* const pages[kPages] = {"Settings", "Mods", "Lanes", "Mixer", "Synth", "Sets"};
     c.rect(tabsX, by, kPages * tabW + 8, bs, kBg, 12);
     for (int i = 0; i < kPages; i++)
     {
         if (i == page)
             c.rect(tabsX + 4 + i * tabW, by + 4, tabW, bs - 8, kAccent, 9, 46);
-        label(c, tabsX + 4 + i * tabW + tabW / 2, cy, pages[i], i == page ? kAccent : kDim, 16, Weight::bold,
+        label(c, tabsX + 4 + i * tabW + tabW / 2, cy, pages[i], i == page ? kAccent : kDim, 15, Weight::bold,
               Align::center);
     }
 
     // While a performance button's held, its pill; else the beat in the
     // bar, and the level.
-    if (E().getPulseBoost() > 0 || E().isFrozen() || E().getModeOverride() >= 0)
+    if (held[static_cast<int>(Button::select)])
+    {
+        // Select held: the scenes it reaches with the D-pad.
+        c.rect(868, by, 200, bs, kAccent, 12, 46);
+        label(c, 968, cy, "^A  >B  vC  <D   A: home", kAccent, 15, Weight::bold, Align::center);
+    }
+    else if (E().getPulseBoost() > 0 || E().isFrozen() || E().getModeOverride() >= 0)
         drawPerform(c, 868, by, 200, bs);
     else
     {
@@ -1858,6 +1970,11 @@ void Ui::drawPanel(Canvas& c)
     if (page == 4)
     {
         drawSynth(c);
+        return;
+    }
+    if (page == 5)
+    {
+        drawSets(c);
         return;
     }
     const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
@@ -2336,6 +2453,68 @@ void Ui::drawSynth(Canvas& c)
     label(c, x3 + 18, kPanelY + h - 28, "in pocket.cfg", kDim, 15);
 }
 
+// The Sets page: the 8 set slots at the left (the one the working state
+// came from lit, amber if it's been changed since), Home and scenes A-D at
+// the right (the one playing in amber).
+void Ui::drawSets(Canvas& c)
+{
+    char buf[48];
+    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int scW = 420, gap = 12;
+    const int slW = kWidth - 2 * kMargin - scW - gap;
+    const int scX = kMargin + slW + gap;
+    const bool editing = held[static_cast<int>(Button::a)];
+
+    // A tile: picked (teal ring), lit (fill), its title and a line under it.
+    auto tile = [&](int x, int y, int w, int th, bool picked, uint32_t fill, int alpha, const char* title,
+                    const char* sub, uint32_t subInk) {
+        if (picked)
+            c.rect(x - 3, y - 3, w + 6, th + 6, kAccent, 14, editing ? 255 : 170);
+        c.rect(x, y, w, th, kStep, 12); // opaque, so the ring stays a ring
+        if (fill != kStep)
+            c.rect(x, y, w, th, fill, 12, alpha);
+        label(c, x + 18, y + 30, title, kText, 26, Weight::bold);
+        label(c, x + 18, y + th - 24, sub, subInk, 16, Weight::bold);
+    };
+
+    c.rect(kMargin, kPanelY, slW, h, kCard, 16);
+    label(c, kMargin + 20, kPanelY + 28, "Set slots", kText, 22, Weight::bold);
+    label(c, kMargin + 140, kPanelY + 28, "the Tracker's set1-set8, each with its scenes", kDim, 15);
+    const int cur = library::currentSlot();
+    const int tw = (slW - 40 - 3 * gap) / 4, th = (h - 64 - 20 - gap) / 2;
+    for (int i = 0; i < library::kSlots; i++)
+    {
+        const int col = i % 4, row = i / 4;
+        const int x = kMargin + 20 + col * (tw + gap), y = kPanelY + 56 + row * (th + gap);
+        const bool exists = library::slotExists(i + 1);
+        const bool isCur = cur == i + 1;
+        const bool edited = isCur && library::editedSinceSlot();
+        snprintf(buf, sizeof(buf), "Set %d", i + 1);
+        const char* sub = isCur ? (edited ? "Loaded, changed" : "Loaded") : (exists ? "Saved" : "Empty");
+        tile(x, y, tw, th, setsCol == col && setsRow == row, isCur ? kAccent : kStep, isCur ? 40 : 255, buf, sub,
+             edited ? kPulse : (isCur ? kAccent : (exists ? kSoft : kDim)));
+    }
+
+    c.rect(scX, kPanelY, scW, h, kCard, 16);
+    label(c, scX + 20, kPanelY + 28, "Scenes", kText, 22, Weight::bold);
+    label(c, scX + 116, kPanelY + 28, "land at the launch point", kDim, 15);
+    const int playing = library::activeScene();
+    const int sw = (scW - 40 - gap) / 2, homeH = 96, sh = (h - 64 - 20 - homeH - 2 * gap) / 2;
+    tile(scX + 20, kPanelY + 56, scW - 40, homeH, setsCol >= 4 && setsRow == 0, playing < 0 ? kAccent : kStep,
+         playing < 0 ? 40 : 255, "Home", playing < 0 ? "Playing" : "What played before the scene",
+         playing < 0 ? kAccent : kSoft);
+    for (int s = 0; s < library::kScenes; s++)
+    {
+        const int col = s % 2, row = s / 2 + 1;
+        const int x = scX + 20 + col * (sw + gap), y = kPanelY + 56 + homeH + gap + (row - 1) * (sh + gap);
+        const bool full = library::hasScene(s);
+        snprintf(buf, sizeof(buf), "%c", 'A' + s);
+        tile(x, y, sw, sh, setsCol == 4 + col && setsRow == row, playing == s ? kPulse : kStep, playing == s ? 46 : 255,
+             buf, playing == s ? "Playing" : (full ? "Saved" : "Empty"),
+             playing == s ? kPulse : (full ? kSoft : kDim));
+    }
+}
+
 void Ui::drawFooter(Canvas& c)
 {
     const int cy = kFooterMid;
@@ -2381,11 +2560,17 @@ void Ui::drawFooter(Canvas& c)
     static const char* const synthHints[][2] = {{"A + Pad", "edit"},       {"A + B", "back to the preset"},
                                                 {"L1  R1", "channel"},     {"L2  R2", "page"},
                                                 {"Start", "play"}};
+    static const char* const setHints[][2] = {{"A", "load / launch"},     {"A + B", "save here"},
+                                              {"Select + Pad", "scenes A-D"}, {"Select + A", "home"},
+                                              {"Start", "play"}};
     const int count = page == 2 ? 6 : (page >= 3 ? 5 : 7);
     for (int i = 0; i < count; i++)
     {
-        const char* const* h =
-            page == 2 ? laneHints[i] : (page == 3 ? mixHints[i] : (page == 4 ? synthHints[i] : hints[i]));
+        const char* const* h = page == 2   ? laneHints[i]
+                               : page == 3 ? mixHints[i]
+                               : page == 4 ? synthHints[i]
+                               : page == 5 ? setHints[i]
+                                           : hints[i];
         const int kw = c.textWidth(h[0], 17, Weight::bold) + 20;
         c.rect(x, cy - 14, kw < 30 ? 30 : kw, 28, kFaint, 8);
         label(c, x + (kw < 30 ? 30 : kw) / 2, cy, h[0], kText, 17, Weight::bold, Align::center);
