@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "euclid/euclidSets.h"
+#include "midi.h"
 #include "player.h"
 #include "scales.h"
 
@@ -227,6 +228,52 @@ const Row kGlobalRows[] = {
              copyText(o, n, fs::path(u.fontName(v)).stem().string().c_str());
      },
      0, 0, 1, [](Ui& u) { return u.fontCount() - 1; }, true},
+    // MIDI out: Off, a device, or (Android) a Bluetooth scan; applied when
+    // A is let go.
+    {"MIDI out",
+     [](Ui& u) {
+         const std::string now = MidiOut::get().current();
+         const auto& list = u.midiChoices();
+         for (size_t i = 1; i < list.size(); i++)
+             if (list[i] == now)
+                 return static_cast<int>(i);
+         return 0;
+     },
+     [](Ui& u, int v) {
+         const auto& list = u.midiChoices();
+         if (v <= 0 || v >= static_cast<int>(list.size()))
+         {
+             MidiOut::get().open("");
+             u.tell("MIDI out off");
+         }
+         else if (MidiOut::get().canScanBluetooth() && v == static_cast<int>(list.size()) - 1)
+             u.tell(MidiOut::get().scanBluetooth());
+         else
+         {
+             const std::string name = list[v];
+             MidiOut::get().open(name);
+             u.tell((MidiOut::get().isOpen() ? "MIDI out: " : "Connecting to ") + name);
+         }
+         u.refreshMidi();
+     },
+     [](Ui& u, int v, char* o, size_t n) {
+         const auto& list = u.midiChoices();
+         copyText(o, n, v >= 0 && v < static_cast<int>(list.size()) ? list[v].c_str() : "?");
+     },
+     0, 0, 1, [](Ui& u) { return static_cast<int>(u.midiChoices().size()) - 1; }, true},
+    {"Clock out", [](Ui&) { return P().clockOut() ? 1 : 0; }, [](Ui&, int v) { P().setClockOut(v != 0); },
+     fmtOnOff, 0, 1, 1},
+    // Save: A + right picks how, letting go saves.
+    {"Save", [](Ui&) { return 0; }, [](Ui& u, int v) { u.saveSet(v == 1); },
+     [](Ui& u, int v, char* o, size_t n) {
+         if (v == 1)
+             copyText(o, n, "As a new set");
+         else if (v == 2)
+             snprintf(o, n, "Over %s", u.setFile() >= 0 ? fs::path(u.setName(u.setFile())).stem().string().c_str() : "?");
+         else
+             copyText(o, n, "A + right");
+     },
+     0, 0, 1, [](Ui& u) { return u.setFile() >= 0 ? 2 : 1; }, true},
 };
 
 constexpr int kChannelRowCount = sizeof(kChannelRows) / sizeof(kChannelRows[0]);
@@ -420,6 +467,76 @@ const Row kLaneRows[] = {
 };
 int laneRowCount(Ui& u) { return u.selectedLane() == 0 ? 4 : 3; }
 
+// The Mixer page: the strip a channel plays through (its part, or its
+// Mono output's), and the effects.
+int stripOf(int ch)
+{
+    const Expression x = E().getExpression(ch);
+    return x.output == ChannelOutput::sampler ? Sound::kParts + ch : x.midiChannel - 1;
+}
+
+#define MIX_ROW(label, field, lo, hi, coarse, fmt, shown)                         \
+    Row                                                                           \
+    {                                                                             \
+        label, [](Ui& u) { return P().sound().mix(stripOf(u.selectedChannel())).field; }, \
+            [](Ui& u, int v) {                                                    \
+                const int s = stripOf(u.selectedChannel());                      \
+                P().lock();                                                       \
+                P().sound().mix(s).field = v;                                     \
+                P().sound().mixEdited(s);                                         \
+                P().unlock();                                                     \
+            },                                                                    \
+            fmt, lo, hi, coarse, nullptr, false, shown                            \
+    }
+
+void fmtPan(Ui&, int v, char* o, size_t n)
+{
+    if (v == 0)
+        copyText(o, n, "C");
+    else
+        snprintf(o, n, "%c%d", v < 0 ? 'L' : 'R', v < 0 ? -v : v);
+}
+
+const Row kMixRows[] = {
+    MIX_ROW("Volume", volume, 0, 127, 10, fmtInt, nullptr),
+    MIX_ROW("Pan", pan, -64, 63, 8, fmtPan, nullptr),
+    MIX_ROW("Cutoff", cutoff, 0, 127, 8, fmtInt, nullptr),
+    MIX_ROW("Reso", resonance, 0, 127, 8, fmtInt, nullptr),
+    MIX_ROW("Reverb", reverb, 0, 127, 10, fmtInt, nullptr),
+    MIX_ROW("Delay", delay, 0, 127, 10, fmtInt, nullptr),
+    MIX_ROW("Out", out, 0, 2, 1,
+            [](Ui&, int v, char* o, size_t n) { copyText(o, n, v == 1 ? "MIDI" : (v == 2 ? "Both" : "Here")); },
+            [](Ui& u) { return stripOf(u.selectedChannel()) < Sound::kParts; }),
+};
+constexpr int kMixRowCount = sizeof(kMixRows) / sizeof(kMixRows[0]);
+// The CC that can hold each row's setting (Sound::controlChange).
+const int kMixCc[kMixRowCount] = {7, 10, 74, 71, 91, 93, -1};
+
+#define FX_ROW(label, field, lo, hi, coarse, fmt)                                  \
+    Row                                                                           \
+    {                                                                             \
+        label, [](Ui&) { return P().sound().fx().field; },                        \
+            [](Ui&, int v) {                                                      \
+                P().lock();                                                       \
+                P().sound().fx().field = v;                                       \
+                P().unlock();                                                     \
+            },                                                                    \
+            fmt, lo, hi, coarse                                                   \
+    }
+
+const Row kFxRows[] = {
+    FX_ROW("Reverb size", reverbSize, 0, 127, 10, fmtInt),
+    FX_ROW("Reverb damp", reverbDamp, 0, 127, 10, fmtInt),
+    FX_ROW("Reverb level", reverbLevel, 0, 127, 10, fmtInt),
+    FX_ROW("Delay time", delayTime, 0, Delay::kTimes - 1, 1,
+           [](Ui&, int v, char* o, size_t n) { copyText(o, n, Delay::timeName(v)); }),
+    FX_ROW("Feedback", delayFeedback, 0, 127, 10, fmtInt),
+    FX_ROW("Ping-pong", delayPingPong, 0, 1, 1, fmtOnOff),
+    FX_ROW("Delay level", delayLevel, 0, 127, 10, fmtInt),
+    FX_ROW("Master", master, 0, 127, 10, fmtInt),
+};
+constexpr int kFxRowCount = sizeof(kFxRows) / sizeof(kFxRows[0]);
+
 const Row& rowAt(int column, int index) { return column == 0 ? kChannelRows[index] : kGlobalRows[index]; }
 int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount; }
 int rowHi(Ui& u, const Row& r) { return r.hiFn ? r.hiFn(u) : r.hi; }
@@ -478,13 +595,198 @@ void fit(Canvas& c, char* s, int maxW, int size, Weight w = Weight::regular)
 
 //------------------------------------------------------------------------------
 
+namespace
+{
+// What pocket.cfg or a set's .pocket file holds (see Ui::saveState).
+struct Config
+{
+    float tempo = -1;
+    bool hasFont = false;
+    std::string font = "-";
+    int prog = -1;
+    int parts[Sound::kParts];
+    std::string partSamples[Sound::kParts];
+    bool hasMix[Sound::kStrips] = {};
+    Sound::Mix mix[Sound::kStrips];
+    bool hasFx = false;
+    Sound::Fx fx;
+    std::string midi;
+    int clock = -1;
+    Config()
+    {
+        for (int& p : parts)
+            p = -1;
+    }
+};
+
+std::string restOf(std::istringstream& l)
+{
+    std::string r;
+    std::getline(l >> std::ws, r);
+    return r;
+}
+
+Config readConfig(const fs::path& path)
+{
+    Config c;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line))
+    {
+        std::istringstream l(line);
+        std::string k;
+        l >> k;
+        if (k == "tempo")
+            l >> c.tempo;
+        else if (k == "font")
+        {
+            c.font = restOf(l);
+            c.hasFont = true;
+        }
+        else if (k == "prog")
+            l >> c.prog;
+        else if (k == "part" || k == "partsample")
+        {
+            int p = -1;
+            l >> p;
+            if (p < 0 || p >= Sound::kParts)
+                continue;
+            if (k == "part")
+                l >> c.parts[p];
+            else
+                c.partSamples[p] = restOf(l);
+        }
+        else if (k == "mix")
+        {
+            int s = -1;
+            Sound::Mix m;
+            l >> s >> m.volume >> m.pan >> m.cutoff >> m.resonance >> m.reverb >> m.delay >> m.out;
+            if (l && s >= 0 && s < Sound::kStrips)
+            {
+                c.mix[s] = m;
+                c.hasMix[s] = true;
+            }
+        }
+        else if (k == "fx")
+        {
+            Sound::Fx f;
+            l >> f.reverbSize >> f.reverbDamp >> f.reverbLevel >> f.delayTime >> f.delayFeedback >> f.delayPingPong >>
+                f.delayLevel >> f.master;
+            if (l)
+            {
+                c.fx = f;
+                c.hasFx = true;
+            }
+        }
+        else if (k == "midi")
+            c.midi = restOf(l);
+        else if (k == "clock")
+            l >> c.clock;
+    }
+    return c;
+}
+
+void writeConfig(Ui& u, std::ostream& c)
+{
+    Sound& snd = P().sound();
+    c << "tempo " << P().getTempo() << "\n";
+    c << "font " << (u.fontFile() > 0 ? u.fontName(u.fontFile()) : "-") << "\n";
+    c << "prog " << u.progressionIndex() << "\n";
+    for (int p = 0; p < Sound::kParts; p++)
+    {
+        const std::string sample = snd.partSampleName(p);
+        if (sample.empty())
+            c << "part " << p << " " << snd.partPreset(p) << "\n";
+        else
+            c << "partsample " << p << " " << sample << "\n";
+    }
+    for (int s = 0; s < Sound::kStrips; s++)
+    {
+        const Sound::Mix& m = snd.mix(s);
+        c << "mix " << s << " " << m.volume << " " << m.pan << " " << m.cutoff << " " << m.resonance << " " << m.reverb
+          << " " << m.delay << " " << m.out << "\n";
+    }
+    const Sound::Fx& f = snd.fx();
+    c << "fx " << f.reverbSize << " " << f.reverbDamp << " " << f.reverbLevel << " " << f.delayTime << " "
+      << f.delayFeedback << " " << f.delayPingPong << " " << f.delayLevel << " " << f.master << "\n";
+}
+
+// The SoundFont first (the part presets are its), then the rest.
+void applyConfig(Ui& u, const Config& c)
+{
+    if (c.tempo > 0)
+        P().setTempo(c.tempo);
+    if (c.prog >= 0 && c.prog < progressionPresetCount())
+        u.progressionIndex() = c.prog;
+    if (c.hasFont)
+    {
+        int fi = 0;
+        for (int i = 1; i < u.fontCount(); i++)
+            if (u.fontName(i) == c.font)
+                fi = i;
+        if (fi != u.fontFile() || fi == 0)
+            u.chooseFont(fi);
+    }
+    P().lock();
+    Sound& snd = P().sound();
+    for (int p = 0; p < Sound::kParts; p++)
+        if (!c.partSamples[p].empty())
+            snd.setPartSampleByName(p, c.partSamples[p]);
+        else if (c.parts[p] >= 0)
+            snd.setPartPreset(p, c.parts[p]);
+    for (int s = 0; s < Sound::kStrips; s++)
+        if (c.hasMix[s])
+        {
+            snd.mix(s) = c.mix[s];
+            snd.mixEdited(s);
+        }
+    if (c.hasFx)
+        snd.fx() = c.fx;
+    P().unlock();
+}
+} // namespace
+
 void Ui::init(const std::string& dataDir)
 {
     dir = dataDir;
     E().setImmediate(true); // edits play at the next launch point, no Rec step
     scanFiles();
+    const std::string report = loadSampleFolder();
     loadState();
-    say("Files: " + dir);
+    const int n = P().sound().sampleCount();
+    messageUntil = 0;
+    say(!report.empty() ? report : "Files: " + dir + (n ? "  (" + std::to_string(n) + " samples)" : ""));
+}
+
+// samples/: every instrument loaded now, before the sound starts.
+std::string Ui::loadSampleFolder()
+{
+    std::error_code ec;
+    fs::create_directories(fs::path(dir) / "samples", ec);
+    std::string report;
+    std::vector<SampleInstrument> found = loadSamples((fs::path(dir) / "samples").string(), &report);
+    P().lock();
+    P().sound().setSamples(std::move(found));
+    P().unlock();
+    return report;
+}
+
+const std::vector<std::string>& Ui::midiChoices()
+{
+    if (midiList.empty())
+        refreshMidi();
+    return midiList;
+}
+
+void Ui::refreshMidi()
+{
+    midiList.clear();
+    midiList.push_back("Off");
+    for (const std::string& d : MidiOut::get().devices())
+        midiList.push_back(d);
+    if (MidiOut::get().canScanBluetooth())
+        midiList.push_back("Scan Bluetooth");
+    midiListAt = now;
 }
 
 void Ui::shutdown() { saveState(); }
@@ -519,7 +821,8 @@ void Ui::loadSet(int index)
 {
     if (index < 0 || index >= static_cast<int>(sets.size()))
         return;
-    std::ifstream f(fs::path(dir) / "sets" / sets[index], std::ios::binary);
+    const fs::path path = fs::path(dir) / "sets" / sets[index];
+    std::ifstream f(path, std::ios::binary);
     std::vector<uint8_t> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     if (!deserializeSet(E(), buf.data(), buf.size()))
     {
@@ -527,7 +830,13 @@ void Ui::loadSet(int index)
         return;
     }
     setIndex = index;
-    say("Set " + fs::path(sets[index]).stem().string() + (P().isPlaying() ? " at the launch point" : ""));
+    // Saved here with its sounds and mix: those too.
+    fs::path side = path;
+    side.replace_extension(".pocket");
+    std::error_code ec;
+    if (sets[index] != "pocket.eus" && fs::exists(side, ec))
+        applyConfig(*this, readConfig(side));
+    say("Set " + path.stem().string() + (P().isPlaying() ? " at the launch point" : ""));
 }
 
 void Ui::loadFont(int index)
@@ -542,16 +851,22 @@ void Ui::loadFont(int index)
     say(ok ? "Sound: " + fonts[index] : (index == 0 ? "Built-in FM piano" : "Can't read " + fonts[index]));
 }
 
-// pocket.cfg: tempo, SoundFont, each part's preset, the progression; the
-// engine's settings go in sets/pocket.eus, the Tracker's set format.
+// The sounds and the mix, as text: pocket.cfg (with the MIDI device, for
+// next time), and beside a set saved here (NAME.pocket, beside NAME.eus;
+// the Tracker ignores it). The engine's settings are in the set itself.
+//   tempo 100            font NAME.sf2 (or -)     prog 3
+//   part P PRESET        partsample P NAME        (a part's sound)
+//   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
+//   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
+//   midi NAME            clock 0|1
 void Ui::saveState()
 {
-    std::ofstream c(fs::path(dir) / "pocket.cfg");
-    c << "tempo " << P().getTempo() << "\n";
-    c << "font " << (fontIndex > 0 ? fonts[fontIndex] : "-") << "\n";
-    c << "prog " << progIndex << "\n";
-    for (int p = 0; p < Sound::kParts; p++)
-        c << "part " << p << " " << P().sound().partPreset(p) << "\n";
+    {
+        std::ofstream c(fs::path(dir) / "pocket.cfg");
+        writeConfig(*this, c);
+        c << "midi " << MidiOut::get().current() << "\n";
+        c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
+    }
     uint8_t buf[8192];
     const size_t len = serializeSet(E(), 0, buf, sizeof(buf), true);
     if (len)
@@ -565,48 +880,18 @@ void Ui::saveState()
 
 void Ui::loadState()
 {
-    std::ifstream c(fs::path(dir) / "pocket.cfg");
-    std::string line, font = "-";
-    int parts[Sound::kParts];
-    for (int& p : parts)
-        p = -1;
-    while (std::getline(c, line))
-    {
-        std::istringstream l(line);
-        std::string k;
-        l >> k;
-        if (k == "tempo")
-        {
-            float t = 100;
-            l >> t;
-            P().setTempo(t);
-        }
-        else if (k == "font")
-            l >> font;
-        else if (k == "prog")
-            l >> progIndex;
-        else if (k == "part")
-        {
-            int p = -1, v = 0;
-            l >> p >> v;
-            if (p >= 0 && p < Sound::kParts)
-                parts[p] = v;
-        }
-    }
-    if (progIndex < 0 || progIndex >= progressionPresetCount())
-        progIndex = 0;
-
+    Config cfg = readConfig(fs::path(dir) / "pocket.cfg");
     // The SoundFont named, else the first one there.
-    int fi = fonts.size() > 1 ? 1 : 0;
-    for (size_t i = 1; i < fonts.size(); i++)
-        if (fonts[i] == font)
-            fi = static_cast<int>(i);
-    loadFont(fi);
-    P().lock();
-    for (int p = 0; p < Sound::kParts; p++)
-        if (parts[p] >= 0)
-            P().sound().setPartPreset(p, parts[p]);
-    P().unlock();
+    if (!cfg.hasFont)
+    {
+        cfg.hasFont = true;
+        cfg.font = fonts.size() > 1 ? fonts[1] : "-";
+    }
+    applyConfig(*this, cfg);
+    if (!cfg.midi.empty())
+        MidiOut::get().open(cfg.midi);
+    if (cfg.clock >= 0)
+        P().setClockOut(cfg.clock != 0);
 
     loadDemoDefaults(E());
     int si = -1;
@@ -617,6 +902,50 @@ void Ui::loadState()
         si = 0;
     if (si >= 0)
         loadSet(si);
+}
+
+void Ui::saveSet(bool asNew)
+{
+    std::error_code ec;
+    const fs::path setsDir = fs::path(dir) / "sets";
+    fs::create_directories(setsDir, ec);
+    std::string file;
+    if (!asNew && setIndex >= 0 && setIndex < static_cast<int>(sets.size()))
+        file = sets[setIndex];
+    for (int n = 1; file.empty() && n < 1000; n++)
+    {
+        char name[32];
+        snprintf(name, sizeof(name), "pocket-%03d.eus", n);
+        if (!fs::exists(setsDir / name, ec))
+            file = name;
+    }
+    uint8_t buf[8192];
+    const size_t len = serializeSet(E(), 0, buf, sizeof(buf), true);
+    if (file.empty() || !len)
+    {
+        say("Couldn't save");
+        return;
+    }
+    {
+        std::ofstream s(setsDir / file, std::ios::binary);
+        s.write(reinterpret_cast<const char*>(buf), static_cast<std::streamsize>(len));
+        if (!s)
+        {
+            say("Couldn't write " + file);
+            return;
+        }
+    }
+    fs::path side = setsDir / file;
+    side.replace_extension(".pocket");
+    {
+        std::ofstream c(side);
+        writeConfig(*this, c);
+    }
+    scanFiles();
+    for (size_t i = 0; i < sets.size(); i++)
+        if (sets[i] == file)
+            setIndex = static_cast<int>(i);
+    say("Saved " + fs::path(file).stem().string());
 }
 
 //------------------------------------------------------------------------------
@@ -661,6 +990,10 @@ void Ui::update(uint32_t ms)
         }
     }
 
+    // New MIDI devices (plugged in, found by a scan, opened).
+    if (now - midiListAt > 3000)
+        refreshMidi();
+
     // The modulators' values, for their graphs, about 60 times a second.
     static_assert(kChannels == 8 && kModsPerChannel == 4, "history's size");
     if (now >= nextSample)
@@ -677,6 +1010,8 @@ const Ui::Row* Ui::currentRow()
 {
     if (page == 1)
         return &kModRows[modRow];
+    if (page == 3)
+        return mixFx ? &kFxRows[fxRow] : &kMixRows[mixRow];
     return &rowAt(column, row[column]);
 }
 
@@ -689,6 +1024,20 @@ void Ui::moveModRow(int d)
         if (rowShown(*this, kModRows[r]))
         {
             modRow = r;
+            return;
+        }
+    }
+}
+
+// Up or down a list of rows, round the ends, past the ones hidden.
+void Ui::moveRow(int& r, const Row* rows, int count, int d)
+{
+    for (int i = 1; i <= count; i++)
+    {
+        const int n = ((r + d * i) % count + count) % count;
+        if (rowShown(*this, rows[n]))
+        {
+            r = n;
             return;
         }
     }
@@ -738,6 +1087,13 @@ void Ui::act(Button b, bool repeat)
                 adjust(d, true);
             else if (page == 1)
                 moveModRow(-d);
+            else if (page == 3)
+            {
+                if (mixFx)
+                    moveRow(fxRow, kFxRows, kFxRowCount, -d);
+                else
+                    moveRow(mixRow, kMixRows, kMixRowCount, -d);
+            }
             else
             {
                 int& r = row[column];
@@ -758,6 +1114,18 @@ void Ui::act(Button b, bool repeat)
                 mod = (mod + d + kModsPerChannel) % kModsPerChannel;
                 snapModRow();
             }
+            else if (page == 3)
+            {
+                // The channels' strips, then the effects at the right.
+                if (mixFx)
+                    mixFx = d > 0;
+                else if (d > 0 && channel == kChannels - 1)
+                    mixFx = true;
+                else
+                    channel = (channel + d + kChannels) % kChannels;
+                if (!mixFx && !rowShown(*this, kMixRows[mixRow]))
+                    mixRow = 0;
+            }
             else
             {
                 column = 1 - column;
@@ -770,6 +1138,8 @@ void Ui::act(Button b, bool repeat)
         case Button::r1:
             channel = (channel + (b == Button::r1 ? 1 : kChannels - 1)) % kChannels;
             snapModRow();
+            if (!rowShown(*this, kMixRows[mixRow]))
+                mixRow = 0;
             break;
         case Button::l2:
         case Button::r2:
@@ -969,27 +1339,27 @@ void Ui::drawHeader(Canvas& c)
     const Key k = E().getActiveGlobalKey();
     x = 280;
     x += label(c, x, cy, rootName(k.root), kText, kBody, Weight::bold);
-    const int tabsX = 540, tabW = 94;
+    const int tabsX = 488, tabW = 88;
     snprintf(buf, sizeof(buf), "%s", scaleName(k.scale));
     fit(c, buf, tabsX - 20 - (x + 10), kBody);
     label(c, x + 10, cy, buf, kSoft, kBody);
 
     // The pages (L2 / R2).
-    static const char* const pages[kPages] = {"Settings", "Mods", "Lanes"};
+    static const char* const pages[kPages] = {"Settings", "Mods", "Lanes", "Mixer"};
     c.rect(tabsX, by, kPages * tabW + 8, bs, kBg, 12);
     for (int i = 0; i < kPages; i++)
     {
         if (i == page)
             c.rect(tabsX + 4 + i * tabW, by + 4, tabW, bs - 8, kAccent, 9, 46);
-        label(c, tabsX + 4 + i * tabW + tabW / 2, cy, pages[i], i == page ? kAccent : kDim, 19, Weight::bold,
+        label(c, tabsX + 4 + i * tabW + tabW / 2, cy, pages[i], i == page ? kAccent : kDim, 18, Weight::bold,
               Align::center);
     }
 
     // The beat in the bar, and the level.
     const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
     for (int i = 0; i < 4; i++)
-        c.rect(852 + i * 22, cy - 6, 12, 12, i == beat ? kAccent : kFaint, 6);
-    const int meterX = 950, meterW = 110;
+        c.rect(880 + i * 20, cy - 5, 10, 10, i == beat ? kAccent : kFaint, 5);
+    const int meterX = 968, meterW = 96;
     const int level = static_cast<int>(P().peak() * meterW);
     c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
     c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
@@ -1105,6 +1475,11 @@ void Ui::drawPanel(Canvas& c)
     if (page == 2)
     {
         drawLanes(c);
+        return;
+    }
+    if (page == 3)
+    {
+        drawMixer(c);
         return;
     }
     const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
@@ -1306,6 +1681,120 @@ void Ui::drawLanes(Canvas& c)
     }
 }
 
+// The Mixer page: a strip for each channel (its part's, or its Mono
+// output's: channels sharing a part share a strip), then the effects. Each
+// strip shows its level and its settings as cells with a bar; a setting a
+// CC is holding shows the CC's value, in amber.
+void Ui::drawMixer(Canvas& c)
+{
+    char buf[48];
+    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int fxW = 300, gap = 8;
+    const int fxX = kWidth - kMargin - fxW;
+    const int sw = (fxX - 12 - kMargin - (kChannels - 1) * gap) / kChannels;
+    const bool editing = held[static_cast<int>(Button::a)];
+    Sound& snd = P().sound();
+
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        const int x0 = kMargin + ch * (sw + gap);
+        const bool here = !mixFx && ch == channel;
+        const int s = stripOf(ch);
+        if (here)
+            c.rect(x0 - 2, kPanelY - 2, sw + 4, h + 4, kAccent, 16, 150);
+        c.rect(x0, kPanelY, sw, h, kCard, 14);
+
+        // Which channel, its sound, its strip.
+        snprintf(buf, sizeof(buf), "%d", ch + 1);
+        label(c, x0 + 14, kPanelY + 24, buf, here ? kAccent : kText, 22, Weight::bold);
+        const Expression x = E().getExpression(ch);
+        const int sound = s < Sound::kParts ? snd.partPreset(s) : x.instrument;
+        snprintf(buf, sizeof(buf), "%s", snd.presetName(sound));
+        fit(c, buf, sw - 20, 14);
+        label(c, x0 + 10, kPanelY + 50, buf, kSoft, 14);
+        if (s < Sound::kParts)
+            snprintf(buf, sizeof(buf), "Part %d", s + 1);
+        else
+            copyText(buf, sizeof(buf), "Mono");
+        label(c, x0 + sw - 10, kPanelY + 24, buf, kDim, 13, Weight::bold, Align::right);
+
+        // Its level.
+        const float pk = snd.stripPeak(s);
+        const int lw = sw - 20;
+        const int lv = static_cast<int>(sqrtf(pk > 1 ? 1 : pk) * lw);
+        c.rect(x0 + 10, kPanelY + 68, lw, 6, kBg, 3);
+        c.rect(x0 + 10, kPanelY + 68, lv, 6, pk > 0.95f ? kMuted : kAccent, 3);
+
+        // Its settings.
+        int top = kPanelY + 86;
+        const int cellH = 62;
+        for (int i = 0; i < kMixRowCount; i++)
+        {
+            const Row& r = kMixRows[i];
+            // (Rows read the selected channel: point them at this one.)
+            const int saved = channel;
+            channel = ch;
+            const bool shown = rowShown(*this, r);
+            int v = shown ? r.get(*this) : 0;
+            channel = saved;
+            if (!shown)
+                continue;
+            const int heldV = kMixCc[i] >= 0 ? snd.heldValue(s, kMixCc[i]) : -1;
+            const bool fromCc = heldV >= 0;
+            if (fromCc)
+                v = i == 1 ? heldV - 64 : heldV;
+            const bool cell = here && i == mixRow;
+            const int cx = x0 + 6, cw = sw - 12;
+            if (cell)
+                c.rect(cx, top, cw, cellH - 6, kAccent, 10, editing ? 64 : 34);
+            label(c, cx + 8, top + 14, r.label, cell ? kAccent : kDim, 14, Weight::bold);
+            r.fmt(*this, v, buf, sizeof(buf));
+            fit(c, buf, cw - 16, 20, Weight::bold);
+            label(c, cx + 8, top + 36, buf, fromCc ? kPulse : (cell && editing ? kHead : kText), 20, Weight::bold);
+            // A bar for where it sits in its range (pan: from the middle).
+            if (i < kMixRowCount - 1)
+            {
+                const int bx = cx + 8, bw = cw - 16, by = top + cellH - 14;
+                c.rect(bx, by, bw, 3, kBg, 1);
+                const uint32_t ink = fromCc ? kPulse : (cell ? kAccent : kDim);
+                if (i == 1)
+                {
+                    const int mid = bx + bw / 2, off = v * (bw / 2) / 64;
+                    c.rect(off < 0 ? mid + off : mid, by, off < 0 ? -off : (off ? off : 2), 3, ink, 1);
+                }
+                else
+                    c.rect(bx, by, (v - r.lo) * bw / (r.hi - r.lo), 3, ink, 1);
+            }
+            top += cellH;
+        }
+    }
+
+    // The effects and the master.
+    c.rect(fxX, kPanelY, fxW, h, kCard, 16);
+    if (mixFx)
+        c.rect(fxX - 2, kPanelY - 2, fxW + 4, h + 4, kAccent, 18, 150);
+    if (mixFx)
+        c.rect(fxX, kPanelY, fxW, h, kCard, 16);
+    label(c, fxX + 18, kPanelY + 26, "Effects", mixFx ? kAccent : kText, 22, Weight::bold);
+    for (int i = 0; i < kFxRowCount; i++)
+        drawRow(c, kFxRows[i], fxX, kPanelY + 52 + i * kPanelLine, fxW, mixFx && i == fxRow);
+
+    // The limiter: how much it's turning the mix down now.
+    const int ly = kPanelY + 52 + kFxRowCount * kPanelLine + 28;
+    label(c, fxX + 18, ly, "Limiter", kDim, 16);
+    const float red = 1 - snd.limiting();
+    const int bw = fxW - 120;
+    c.rect(fxX + 100, ly - 3, bw, 6, kBg, 3);
+    c.rect(fxX + 100, ly - 3, static_cast<int>((red > 0.5f ? 1 : red * 2) * bw), 6, kPulse, 3);
+
+    // Where the MIDI goes, and the clock.
+    const std::string dev = MidiOut::get().current();
+    snprintf(buf, sizeof(buf), "MIDI: %s%s", dev.empty() ? "off" : dev.c_str(),
+             !dev.empty() && P().clockOut() ? " + clock" : "");
+    fit(c, buf, fxW - 36, 15);
+    label(c, fxX + 18, ly + 32, buf, kDim, 15);
+}
+
 void Ui::drawFooter(Canvas& c)
 {
     const int cy = kFooterMid;
@@ -1332,10 +1821,13 @@ void Ui::drawFooter(Canvas& c)
     static const char* const laneHints[][2] = {{"A + Pad", "edit"}, {"Y", "clear step"}, {"L1  R1", "channel"},
                                                {"L2  R2", "page"},  {"B", "mute"},        {"Start", "play"}};
     int x = kMargin + 8;
-    const int count = page == 2 ? 6 : 7;
+    static const char* const mixHints[][2] = {{"A + Pad", "edit"},   {"Left  Right", "strips, effects"},
+                                              {"L2  R2", "page"},    {"B", "mute"},
+                                              {"Start", "play"}};
+    const int count = page == 2 ? 6 : (page == 3 ? 5 : 7);
     for (int i = 0; i < count; i++)
     {
-        const char* const* h = page == 2 ? laneHints[i] : hints[i];
+        const char* const* h = page == 2 ? laneHints[i] : (page == 3 ? mixHints[i] : hints[i]);
         const int kw = c.textWidth(h[0], 17, Weight::bold) + 20;
         c.rect(x, cy - 14, kw < 30 ? 30 : kw, 28, kFaint, 8);
         label(c, x + (kw < 30 ? 30 : kw) / 2, cy, h[0], kText, 17, Weight::bold, Align::center);

@@ -17,6 +17,44 @@ so a Tracker set (`Sets/*.eus`) plays here.
   channel's **Sound** row picks its part's preset. Sampler-output channels
   ("Mono") pick a preset per channel instead, one note at a time.
 - **Built-in FM piano** when there's no SoundFont, so there's always a sound.
+- **Samples** (`.wav`, 16/24/32-bit or float, mono or stereo, any rate): put
+  them in `samples/`, in folders. They're listed after the SoundFont's
+  presets in the **Sound** row, and load when the app starts.
+  - **Pitched:** files named with a note (`C3.wav`, `Rhodes F#3.wav`;
+    C4 = middle C, MIDI 60) make one instrument named after their folder.
+    Each note plays the nearest file, repitched. A file's loop points (its
+    `smpl` chunk) loop a held note.
+  - **One-shots:** every other file is its own instrument, `folder/name`
+    (`Kit 808/Kick`), played as recorded whatever the note. One a channel
+    makes Euclidean drums: Kick on 1, Snare on 2, Hats on 3. A one-shot cuts
+    off its own last hit.
+
+## Mixer and effects
+
+Every part (and each channel's Mono output) is a strip: **Volume** (100 as
+played), **Pan**, a resonant low-pass filter (**Cutoff**, **Reso**), and sends
+to a **Reverb** and a tempo-synced **Delay** (straight or ping-pong, its
+repeats darker each time). Then **Master** and a limiter, so loud moments
+don't clip. MIDI CCs from the modulators drive the strip: 7 volume, 10 pan,
+74 cutoff, 71 resonance, 91 reverb, 93 delay. A setting a CC is holding shows
+the CC's value in amber, until it's changed on the strip again.
+
+## External MIDI
+
+A part's **Out** (Mixer page) sends its notes, CCs and pitch bend **Here**
+(the built-in sound), to **MIDI**, or **Both**, on the part's MIDI channel
+(Part 1 = MIDI channel 1). Mono outputs always play here.
+**MIDI out** (Settings, right column) picks the device:
+- **Mac:** anything in Audio MIDI Setup (IAC, USB, Bluetooth MIDI connected
+  there).
+- **Android:** USB MIDI devices, and Bluetooth MIDI: choose **Scan Bluetooth**
+  (allow Bluetooth the first time, then scan again), wait a few seconds, and
+  the devices found join the list. Android can only connect *to* Bluetooth
+  MIDI devices (synths, keyboards, adapters like CME WIDI), not be one.
+
+**Clock out** adds MIDI clock (24 a beat), start and stop. Messages are
+timed to the sample, so external sounds line up with the internal ones.
+Bluetooth adds roughly 10-20 ms with some jitter; USB is tighter.
 
 `assets/sounds/florestan-subset.sf2` (from TinySoundFont's examples) is only
 for testing; it's copied into `sounds/` on first run, with
@@ -37,7 +75,7 @@ Or with SDL2 built from its source (`./configure --prefix=<this folder>/external
 `tools/render.cpp` renders a set to a WAV with no screen or audio device:
 
     c++ -std=c++17 -O2 -Isrc -Iexternal -I../tracker-custom/core/source tools/render.cpp \
-        src/player.cpp src/sound.cpp src/tsf_impl.cpp \
+        src/player.cpp src/sound.cpp src/fx.cpp src/samples.cpp src/midi.cpp src/tsf_impl.cpp \
         ../tracker-custom/core/source/euclid/euclidEngine.cpp \
         ../tracker-custom/core/source/euclid/euclidSets.cpp -o build/render
     build/render sets/tracker-current.eus sounds/florestan-subset.sf2 8 out.wav 100
@@ -82,7 +120,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | C | C | progression on/off (the Prog row's), at the launch point |
 | X | A | channel on/off |
 | L1 / R1 | Q / E | previous / next channel |
-| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes |
+| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
@@ -94,8 +132,8 @@ playing starts at the launch point).
 a graph of its last two seconds and only the settings that apply: Rate and
 Phase for the smooth shapes, the rhythm for the Euclidean ones, Target for
 Mod amount / Mod rate, CC, Delay and Fade for MIDI CC and Fine pitch. With a
-SoundFont, CC reaches TinySoundFont, which acts on volume (7), pan (10) and
-expression (11), not on a filter.
+CC moves the part's strip on the Mixer page (see Mixer and effects), and
+other CCs reach the SoundFont (expression 11, sustain 64).
 
 **Lanes** lists the channel's lanes at the left: Pitch (the Shift lane:
 semitones or scale steps added to the notes) and Mode, Division, Order,
@@ -106,15 +144,38 @@ changes a step by 1, A + up/down by an octave (pitch) or 4; Y clears it.
 Drawing on a lane that's off turns it on. In the list, A + D-pad turns the
 lane on or off.
 
+**Mixer** has a strip for each channel (its part's, or its Mono output's;
+channels sharing a part share one), then **Effects** at the right: left /
+right moves along them, up / down through the settings.
+
 Edits are heard straight away (rhythm and key changes at the launch point,
 as on the Tracker with Shift held).
 
 ## Files
 
 - `sets/` - set files (`.eus`). `pocket.eus` is saved on quit (and when
-  Android puts the app in the background) and loaded at start.
+  Android puts the app in the background) and loaded at start. **Save**
+  (Settings, right column; A + right, let go) saves the set as a new
+  `pocket-NNN.eus`, or over the one loaded, with a `.pocket` file beside it
+  holding its tempo, sounds, mix and effects; loading the set brings those
+  back.
 - `sounds/` - SoundFonts.
-- `pocket.cfg` - tempo, the SoundFont, each part's preset.
+- `samples/` - WAV files, in folders (see Sound).
+- `pocket.cfg` - the same as a `.pocket` file, plus the MIDI device and
+  clock, for next time.
+
+### With the Tracker
+
+A set file is the Tracker's own (the same code writes it), so sets go both
+ways: copy a `.eus` from here into the Tracker's `Sets/` folder (named
+`set1.eus` to `set8.eus` for its slots) or from there into `sets/` here. A
+set carries the 8 channels (rhythms, notes, modes, chords, modulators,
+lanes), the key and the progression. It doesn't carry the tempo (on the
+Tracker that's the project's), and the Tracker ignores the `.pocket` file.
+A Polyend Tracker *project* (patterns, songs, its instruments and samples)
+can't be opened here. A channel's sound differs between the two: on the
+Tracker it's whatever is on that MIDI channel or that sample instrument of
+the project; here it's the part's sound in this list.
 
 ## Plan
 
@@ -123,4 +184,5 @@ as on the Tracker with Shift held).
    Perform page (Freeze, chord and mode tools), scenes and chains.
 3. Android: an APK for the Retroid. *(first build: SDL's AAudio output;
    latency and the button mapping to check on the device, Oboe if needed)*
-4. USB MIDI out to hardware, a simple synth of its own.
+4. MIDI out (USB, Bluetooth) *(done)*, samples *(done)*, a mixer with effects
+   *(done)*; next: a synth of its own, MIDI in (sync to a clock).

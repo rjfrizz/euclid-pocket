@@ -1,26 +1,71 @@
 #pragma once
 
+#include "fx.h"
+#include "samples.h"
+
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 struct tsf;
 
-// The instruments: a SoundFont (any .sf2) played through TinySoundFont, or,
-// with no SoundFont loaded, a small built-in FM piano so there's always a
-// sound.
+// The instruments and the mixer.
 //
-// Parts 0-15 are the engine's MIDI channels 1-16; each plays one SoundFont
-// preset, as a multitimbral GM module would. Parts 16-23 are the engine's
-// sampler output (channel 1-8), which picks its preset per note.
+// Sounds: a SoundFont's presets (any .sf2, played with TinySoundFont) or,
+// with none loaded, a small built-in FM piano; then the sample instruments
+// from samples/ (see samples.h). One list, so a part or a Mono channel picks
+// a sound by its index in it.
 //
-// Everything but load() and the preset names runs on the audio thread, under
-// the player's lock.
+// Strips: parts 0-15 are the engine's MIDI channels 1-16, each playing one
+// sound, as a multitimbral module would; strips 16-23 are the engine's
+// Mono (sampler) output, channel 1-8, which picks its sound per note. Every
+// strip has its own filter, volume, pan and sends to a reverb and a delay;
+// then a master volume and a limiter.
+//
+// Everything but load(), setSamples() and the names runs on the audio
+// thread, under the player's lock; the screen takes the lock to change the
+// mix.
 class Sound
 {
   public:
     static constexpr int kParts = 16;
     static constexpr int kSamplerParts = 8;
+    static constexpr int kStrips = kParts + kSamplerParts;
 
+    enum Out
+    {
+        kInternal = 0,
+        kMidi,
+        kBoth,
+    };
+
+    // A strip's settings, 0-127 like MIDI (pan -64..63). MIDI CCs to a part
+    // (7 volume, 10 pan, 74 cutoff, 71 resonance, 91 reverb, 93 delay)
+    // take over a setting until it's changed here again.
+    struct Mix
+    {
+        int volume = 100;
+        int pan = 0;
+        int cutoff = 127;
+        int resonance = 0;
+        int reverb = 0;
+        int delay = 0;
+        int out = kInternal; // parts only: this one, an external MIDI device, both
+    };
+
+    struct Fx
+    {
+        int reverbSize = 80;
+        int reverbDamp = 60;
+        int reverbLevel = 90;
+        int delayTime = 5; // Delay::timeName
+        int delayFeedback = 45;
+        int delayPingPong = 1;
+        int delayLevel = 80;
+        int master = 100;
+    };
+
+    Sound();
     ~Sound();
 
     // Replaces the SoundFont (nullptr or a bad file: the built-in synth).
@@ -29,16 +74,36 @@ class Sound
     bool hasSoundFont() const { return font != nullptr; }
     const std::string& fontName() const { return name; }
 
-    void setSampleRate(int rate);
+    // The sample instruments. Call with the lock held (it stops the voices
+    // playing samples).
+    void setSamples(std::vector<SampleInstrument>&& s);
+    int sampleCount() const { return static_cast<int>(samples.size()); }
 
-    int presetCount() const; // 0 with the built-in synth
+    void setSampleRate(int rate);
+    void setTempo(float bpm) { tempo = bpm; }
+
+    // The sounds: the SoundFont's presets (or the FM piano), then samples.
+    int presetCount() const;
     const char* presetName(int index) const;
-    int partPreset(int part) const { return preset[part]; }
+    bool presetIsSample(int index) const { return index >= fontCount(); }
+    int partPreset(int part) const;
     void setPartPreset(int part, int index);
+    // A part's sample instrument by name, for saving ("" for a preset).
+    std::string partSampleName(int part) const;
+    bool setPartSampleByName(int part, const std::string& name);
+
+    Mix& mix(int strip) { return mixes[strip]; }
+    Fx& fx() { return effects; }
+    // A setting changed from the screen: drops that CC's hold on it.
+    void mixEdited(int strip);
+    float stripPeak(int strip) const { return peaks[strip]; }
+    // A CC's value holding a strip's setting (7, 10, 74, 71, 91, 93), or -1.
+    int heldValue(int strip, int cc) const;
+    float limiting() const { return limiter.reduction(); }
 
     void noteOn(int part, int note, int velocity);
     void noteOff(int part, int note);
-    // Sampler output: one note at a time per channel, the preset chosen per note.
+    // Sampler output: one note at a time per channel, the sound chosen per note.
     void samplerOn(int ch, int presetIndex, int note, int velocity);
     void samplerOff(int ch);
     void controlChange(int part, int cc, int value);
@@ -49,11 +114,31 @@ class Sound
     void render(float* out, int frames);
 
   private:
+    static constexpr int kBlock = 256;
+
     tsf* font = nullptr;
+    tsf* inst[kStrips] = {}; // copies of font, one a strip
     std::string name;
     int sampleRate = 48000;
-    int preset[kParts] = {};
+    float tempo = 100;
+    int fontPreset[kParts] = {};
+    int partSample[kParts];  // a sample instrument, or -1 for the preset
     int samplerNote[kSamplerParts];
+    std::vector<SampleInstrument> samples;
+
+    Mix mixes[kStrips];
+    Fx effects;
+    int held[kStrips][6]; // CC values holding a setting, -1 none
+    Filter filters[kStrips];
+    Reverb reverb;
+    Delay delay;
+    Limiter limiter;
+    float peaks[kStrips] = {};
+    float strip[2 * kBlock], reverbIn[2 * kBlock], delayIn[2 * kBlock];
+
+    int fontCount() const;
+    void renderBlock(float* out, int frames);
+    void stopStrip(int s);
 
     // Built-in FM piano.
     struct Voice
@@ -63,15 +148,26 @@ class Sound
         int part = 0, note = 0;
         float freq = 0, phase = 0, modPhase = 0;
         float amp = 0, level = 0, index = 0, age = 0;
-        float bend = 1;
     };
     static constexpr int kVoices = 24;
     Voice voices[kVoices];
-    float partBend[kParts + kSamplerParts];
+    float partBend[kStrips];
     void fmOn(int part, int note, int velocity);
     void fmOff(int part, int note);
-    void fmRender(float* out, int frames);
+    void fmRender(int part, float* out, int frames);
 
-  public:
-    Sound();
+    // Sample voices.
+    struct SampleVoice
+    {
+        const SampleData* data = nullptr;
+        int strip = 0, note = 0;
+        double pos = 0, inc = 1;
+        float gain = 0, env = 0, attack = 0, release = 0;
+        bool on = false, held = false, oneShot = false, releasing = false;
+    };
+    static constexpr int kSampleVoices = 64;
+    SampleVoice svoices[kSampleVoices];
+    void sampleOn(int strip, int instrument, int note, int velocity);
+    void sampleOff(int strip, int note);
+    void sampleRender(int strip, float* out, int frames);
 };

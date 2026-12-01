@@ -12,8 +12,12 @@ SDL2_CONFIG ?= $(if $(wildcard external/sdl2-mac/bin/sdl2-config),external/sdl2-
 CXXFLAGS ?= -O2 -g
 CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -Iexternal -I$(ENGINE) $(shell $(SDL2_CONFIG) --cflags)
 LDLIBS += $(shell $(SDL2_CONFIG) --libs)
+ifeq ($(shell uname),Darwin)
+LDLIBS += -framework CoreMIDI -framework CoreFoundation
+endif
 
 SRC = src/main_sdl.cpp src/sdl_canvas.cpp src/ui.cpp src/player.cpp src/sound.cpp src/tsf_impl.cpp \
+      src/fx.cpp src/samples.cpp src/midi.cpp \
       $(ENGINE)/euclid/euclidEngine.cpp $(ENGINE)/euclid/euclidSets.cpp
 OBJ = $(patsubst %.cpp,build/%.o,$(notdir $(SRC)))
 

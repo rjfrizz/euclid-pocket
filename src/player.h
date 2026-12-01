@@ -39,6 +39,16 @@ class Player
     // For the level meter.
     float peak() const { return lastPeak; }
 
+    // MIDI out (see midi.h): parts set to MIDI or Both send their notes,
+    // CCs and pitch bend to the open device, on the part's MIDI channel.
+    // With the clock on it also gets MIDI clock (24 a beat), start and stop.
+    bool clockOut() const { return sendClock; }
+    void setClockOut(bool on) { sendClock = on; }
+
+    // Called by the engine's output, on the audio thread.
+    void midiNote(int part, int note, int velocity); // velocity 0: off
+    void midiMessage(const uint8_t* bytes, int count);
+
   private:
     Sound snd;
     std::recursive_mutex mutex;
@@ -47,5 +57,11 @@ class Player
     int sampleRate = 48000;
     double samplesToNext = 0; // until the next micro-step
     uint64_t framePos = 0;
+    int blockFrames = 0;      // the block being rendered, and where in it
+    int blockAt = 0;          //   the engine is (for MIDI times)
+    uint64_t blockNs = 0;     // when the block started
+    uint32_t microSteps = 0;  // since Play, for the clock
+    bool sendClock = false;
+    bool startPending = false;
     std::atomic<float> lastPeak{0};
 };

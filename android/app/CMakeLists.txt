@@ -19,9 +19,12 @@ add_library(main SHARED
     ${POCKET}/src/ui.cpp
     ${POCKET}/src/player.cpp
     ${POCKET}/src/sound.cpp
+    ${POCKET}/src/fx.cpp
+    ${POCKET}/src/samples.cpp
+    ${POCKET}/src/midi.cpp
     ${POCKET}/src/tsf_impl.cpp
     ${ENGINE_DIR}/euclid/euclidEngine.cpp
     ${ENGINE_DIR}/euclid/euclidSets.cpp)
 target_include_directories(main PRIVATE ${POCKET}/src ${POCKET}/external ${ENGINE_DIR} ${SDL2_SRC}/include)
 target_compile_options(main PRIVATE -O2 -Wall -Wno-unused-function)
-target_link_libraries(main SDL2 log android)
+target_link_libraries(main SDL2 log android amidi)

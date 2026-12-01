@@ -1,5 +1,7 @@
 #include "player.h"
 
+#include "midi.h"
+
 #include <chrono>
 #include <math.h>
 
@@ -16,12 +18,53 @@ uint32_t nextRandom()
 
 Sound& snd() { return Player::get().sound(); }
 
-void onNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) { snd().noteOn(channel - 1, note, velocity); }
-void onNoteOff(uint8_t note, uint8_t channel) { snd().noteOff(channel - 1, note); }
+// Where a part's notes go: the internal sound, the MIDI device, or both.
+bool toSound(int part) { return part < 0 || part >= Sound::kParts || snd().mix(part).out != Sound::kMidi; }
+bool toMidi(int part) { return part >= 0 && part < Sound::kParts && snd().mix(part).out != Sound::kInternal; }
+
+void onNoteOn(uint8_t note, uint8_t velocity, uint8_t channel)
+{
+    const int part = channel - 1;
+    if (toSound(part))
+        snd().noteOn(part, note, velocity);
+    if (toMidi(part))
+        Player::get().midiNote(part, note, velocity);
+}
+void onNoteOff(uint8_t note, uint8_t channel)
+{
+    const int part = channel - 1;
+    if (toSound(part))
+        snd().noteOff(part, note);
+    if (toMidi(part))
+        Player::get().midiNote(part, note, 0);
+}
 void onSampleOn(uint8_t ch, uint8_t instrument, uint8_t note, uint8_t velocity) { snd().samplerOn(ch, instrument, note, velocity); }
 void onSampleOff(uint8_t ch) { snd().samplerOff(ch); }
-void onCc(uint8_t cc, uint8_t value, uint8_t channel) { snd().controlChange(channel - 1, cc, value); }
-void onBend(int16_t value, uint8_t channel) { snd().pitchBend(channel - 1, value); }
+void onCc(uint8_t cc, uint8_t value, uint8_t channel)
+{
+    const int part = channel - 1;
+    if (toSound(part))
+        snd().controlChange(part, cc, value);
+    if (toMidi(part))
+    {
+        const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | (part & 15)), static_cast<uint8_t>(cc & 127),
+                              static_cast<uint8_t>(value & 127)};
+        Player::get().midiMessage(m, 3);
+    }
+}
+void onBend(int16_t value, uint8_t channel)
+{
+    const int part = channel - 1;
+    if (toSound(part))
+        snd().pitchBend(part, value);
+    if (toMidi(part))
+    {
+        const int v = value + 8192;
+        const uint8_t m[3] = {static_cast<uint8_t>(0xE0 | (part & 15)), static_cast<uint8_t>(v & 127),
+                              static_cast<uint8_t>((v >> 7) & 127)};
+        Player::get().midiMessage(m, 3);
+    }
+}
 uint8_t onRandomPercent() { return static_cast<uint8_t>(nextRandom() % 100); }
 uint8_t onRandomBelow(uint8_t n) { return n ? static_cast<uint8_t>(nextRandom() % n) : 0; }
 uint32_t onMillis()
@@ -66,6 +109,8 @@ void Player::play()
     if (playing)
         return;
     samplesToNext = 0;
+    microSteps = 0;
+    startPending = true;
     euclidEngine.start();
     playing = true;
 }
@@ -78,6 +123,18 @@ void Player::stop()
     playing = false;
     euclidEngine.stop();
     snd.allOff();
+    // MIDI: stop, and every note off on the parts that send.
+    if (sendClock)
+    {
+        const uint8_t stopMsg = 0xFC;
+        MidiOut::get().send(&stopMsg, 1, 0);
+    }
+    for (int p = 0; p < Sound::kParts; p++)
+        if (toMidi(p))
+        {
+            const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | p), 123, 0};
+            MidiOut::get().send(m, 3, 0);
+        }
 }
 
 void Player::setTempo(float bpm)
@@ -89,11 +146,30 @@ void Player::render(float* out, int frames)
 {
     std::lock_guard<std::recursive_mutex> g(mutex);
     const double perMicro = sampleRate * 60.0 / (tempo * 192.0);
+    snd.setTempo(tempo);
+    blockFrames = frames;
+    blockNs = MidiOut::nowNs();
     int done = 0;
     while (done < frames)
     {
         if (playing && samplesToNext <= 0)
         {
+            blockAt = done;
+            if (sendClock && MidiOut::get().isOpen())
+            {
+                if (startPending)
+                {
+                    const uint8_t start = 0xFA;
+                    midiMessage(&start, 1);
+                }
+                if (microSteps % 8 == 0) // 192 a beat: 24 clocks
+                {
+                    const uint8_t clock = 0xF8;
+                    midiMessage(&clock, 1);
+                }
+            }
+            startPending = false;
+            microSteps++;
             euclidEngine.onMicroStep();
             samplesToNext += perMicro;
         }
@@ -110,17 +186,29 @@ void Player::render(float* out, int frames)
             samplesToNext -= n;
         done += n;
     }
+    // (Sound's limiter keeps it below clipping.)
     float p = 0;
     for (int i = 0; i < 2 * frames; i++)
     {
-        // A gentle limit, so a big chord doesn't clip hard.
-        float s = out[i];
-        if (s > 1.0f || s < -1.0f)
-            s = tanhf(s);
-        out[i] = s;
-        const float a = fabsf(s);
+        const float a = fabsf(out[i]);
         if (a > p)
             p = a;
     }
     lastPeak = p;
+}
+
+// A message due at the engine's place in this block, a block later: the
+// sound of the same moment leaves the speaker about a block after it's
+// rendered, so MIDI and the sound line up.
+void Player::midiMessage(const uint8_t* bytes, int count)
+{
+    const uint64_t at = blockNs + static_cast<uint64_t>((blockAt + blockFrames) * 1e9 / sampleRate);
+    MidiOut::get().send(bytes, count, at);
+}
+
+void Player::midiNote(int part, int note, int velocity)
+{
+    const uint8_t m[3] = {static_cast<uint8_t>((velocity ? 0x90 : 0x80) | (part & 15)), static_cast<uint8_t>(note & 127),
+                          static_cast<uint8_t>(velocity & 127)};
+    midiMessage(m, 3);
 }

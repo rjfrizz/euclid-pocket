@@ -105,8 +105,8 @@ class Ui
     uint32_t messageUntil = 0;
 
     // Pages, L2 / R2: the settings, the selected channel's modulators, its
-    // lanes.
-    static constexpr int kPages = 3;
+    // lanes, the mixer.
+    static constexpr int kPages = 4;
     int page = 0;
     int mod = 0;    // the modulator picked (A-D)
     int modRow = 0; // its row, an index into the modulator rows (some hidden)
@@ -118,6 +118,15 @@ class Ui
     bool laneList = true;
     int laneRow = 1;
     int laneCol = 0;
+
+    // Mixer page: a channel's strip (the channel picked) or the effects.
+    bool mixFx = false;
+    int mixRow = 0;
+    int fxRow = 0;
+
+    // MIDI out: the devices to choose from, refreshed now and then.
+    std::vector<std::string> midiList;
+    uint32_t midiListAt = 0;
 
     // Each modulator's recent values, for the graphs: 8 channels, 4 each.
     static constexpr int kHistory = 128;
@@ -131,6 +140,7 @@ class Ui
     void scanFiles();
     void loadSet(int index);
     void loadFont(int index);
+    std::string loadSampleFolder(); // what went wrong, if anything
     void saveState();
     void loadState();
 
@@ -140,6 +150,8 @@ class Ui
     void drawFooter(Canvas& c);
     void drawMods(Canvas& c);
     void drawLanes(Canvas& c);
+    void drawMixer(Canvas& c);
+    void moveRow(int& r, const Row* rows, int count, int d);
     bool laneAct(Button b, bool repeat); // the Lanes page's buttons; true if it took it
     void laneEdit(int delta, bool coarse);
     void drawRow(Canvas& c, const Row& r, int x0, int top, int w, bool here);
@@ -162,4 +174,12 @@ class Ui
     const std::string& fontName(int i) const { return fonts[i]; }
     void chooseSet(int i) { loadSet(i); }
     void chooseFont(int i) { loadFont(i); }
+    const std::string& dataDir() const { return dir; }
+    void tell(const std::string& s) { say(s); }
+    // MIDI out's choices: Off, the devices, then (Android) a Bluetooth scan.
+    const std::vector<std::string>& midiChoices();
+    void refreshMidi();
+    // Saves the engine to a set file and the sounds and mix beside it
+    // (asNew: a new pocket-NNN.eus; else over the set loaded).
+    void saveSet(bool asNew);
 };

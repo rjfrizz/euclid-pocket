@@ -1,0 +1,38 @@
+#pragma once
+
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+// MIDI out to one external device: CoreMIDI on the Mac (anything in Audio
+// MIDI Setup, Bluetooth included), Android's MIDI service on the handheld
+// (USB, and Bluetooth MIDI devices found with scanBluetooth()).
+//
+// The screen lists and opens devices; the audio thread sends, with a time
+// for each message so notes leave when their sound would.
+class MidiOut
+{
+  public:
+    static MidiOut& get();
+
+    // The devices that can be played to, by name (screen thread).
+    std::vector<std::string> devices();
+    // Android: looks for Bluetooth MIDI devices for about 10 seconds; the
+    // ones found join devices(). Returns what to tell the player.
+    std::string scanBluetooth();
+    bool canScanBluetooth() const;
+
+    // Opens a device by name ("" closes). Android opens in the background:
+    // current() changes once it's open.
+    void open(const std::string& name);
+    std::string current() const;
+    bool isOpen() const;
+
+    // Audio thread: one message, at a time on the monotonic clock (0: now).
+    void send(const uint8_t* bytes, int count, uint64_t atNs);
+    static uint64_t nowNs();
+
+    // The platform's state, kept out of this header.
+    struct State;
+    State* state = nullptr;
+};
