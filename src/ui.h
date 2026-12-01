@@ -104,10 +104,20 @@ class Ui
     std::string message;
     uint32_t messageUntil = 0;
 
-    // Pages, L2 / R2: the settings, or the selected channel's modulators.
+    // Pages, L2 / R2: the settings, the selected channel's modulators, its
+    // lanes.
+    static constexpr int kPages = 3;
     int page = 0;
     int mod = 0;    // the modulator picked (A-D)
     int modRow = 0; // its row, an index into the modulator rows (some hidden)
+
+    // Lanes page: the lane picked (0 the Shift pitch lane, then the
+    // engine's LaneKinds), and where the cursor is: the list of lanes, or
+    // the editor's row (0 its settings, 1-2 the steps) and column.
+    int lane = 0;
+    bool laneList = true;
+    int laneRow = 1;
+    int laneCol = 0;
 
     // Each modulator's recent values, for the graphs: 8 channels, 4 each.
     static constexpr int kHistory = 128;
@@ -129,6 +139,9 @@ class Ui
     void drawPanel(Canvas& c);
     void drawFooter(Canvas& c);
     void drawMods(Canvas& c);
+    void drawLanes(Canvas& c);
+    bool laneAct(Button b, bool repeat); // the Lanes page's buttons; true if it took it
+    void laneEdit(int delta, bool coarse);
     void drawRow(Canvas& c, const Row& r, int x0, int top, int w, bool here);
 
     const Row* currentRow();
@@ -139,6 +152,7 @@ class Ui
     // For the rows' callbacks.
     int selectedChannel() const { return channel; }
     int selectedMod() const { return mod; }
+    int selectedLane() const { return lane; }
     int& progressionIndex() { return progIndex; }
     int& setFile() { return setIndex; }
     int& fontFile() { return fontIndex; }

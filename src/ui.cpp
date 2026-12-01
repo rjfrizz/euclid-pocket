@@ -10,6 +10,7 @@
 #include <sstream>
 #include <stdio.h>
 #include <string.h>
+#include <type_traits>
 
 using namespace euclid;
 namespace fs = std::filesystem;
@@ -324,6 +325,101 @@ const Row kModRows[] = {
 constexpr int kModRowCount = sizeof(kModRows) / sizeof(kModRows[0]);
 bool rowShown(Ui& u, const Row& r) { return !r.shown || r.shown(u); }
 
+// The Lanes page: lane 0 is the Shift pitch lane, 1-6 the engine's
+// LaneKinds. Both have on, length, advance and 32 steps.
+constexpr int kLaneCount = 1 + kLaneKinds;
+constexpr int kLaneColumns = 16; // steps on a grid row
+
+const char* const kLaneNames[kLaneCount] = {"Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses"};
+const char* const kLaneAbout[kLaneCount] = {
+    "Moves the notes up or down",           "Each step's note mode",
+    "Step length, a cycle at a time",       "SEQ note order",
+    "The chord each step plays",            "Sample instrument (Mono output)",
+    "Pulses, a cycle at a time",
+};
+
+struct LaneRef
+{
+    bool* on;
+    uint8_t* length;
+    ShiftAdvance* advance;
+    int8_t* step;
+};
+
+LaneRef laneRef(Expression& x, int l)
+{
+    if (l == 0)
+        return {&x.shift.on, &x.shift.length, &x.shift.advance, x.shift.step};
+    Lane& n = x.lanes[l - 1];
+    return {&n.on, &n.length, &n.advance, n.step};
+}
+
+// A step's range: semitones or scale steps either way for pitch, else
+// none (-1) or one of the kind's values.
+int laneLo(int l) { return l == 0 ? -kMaxShift : kLaneNone; }
+int laneHi(int l) { return l == 0 ? kMaxShift : laneValueCount(static_cast<LaneKind>(l - 1)) - 1; }
+// Division and pulses lanes always move on once a cycle.
+bool laneFixedAdvance(int l)
+{
+    return l == 1 + static_cast<int>(LaneKind::division) || l == 1 + static_cast<int>(LaneKind::pulses);
+}
+int lanePlaying(int ch, int l)
+{
+    return l == 0 ? E().getShiftStep(ch) : E().getLaneStep(ch, static_cast<LaneKind>(l - 1));
+}
+void laneStepName(int l, int v, char* o, size_t n)
+{
+    if (l == 0)
+        snprintf(o, n, v ? "%+d" : "0", v);
+    else
+        copyText(o, n, laneValueName(static_cast<LaneKind>(l - 1), static_cast<int8_t>(v)));
+}
+
+const char* advanceName(int v)
+{
+    switch (static_cast<ShiftAdvance>(v))
+    {
+        case ShiftAdvance::perStep: return "Step";
+        case ShiftAdvance::perPulse: return "Pulse";
+        default: return "Cycle";
+    }
+}
+
+#define LANE_ROW(label, expr, lo, hi, coarse, fmt, shown)                                                   \
+    Row                                                                                                     \
+    {                                                                                                       \
+        label,                                                                                              \
+            [](Ui& u) {                                                                                     \
+                Expression x = E().getExpression(u.selectedChannel());                                      \
+                const LaneRef r = laneRef(x, u.selectedLane());                                             \
+                return static_cast<int>(expr);                                                              \
+            },                                                                                              \
+            [](Ui& u, int v) {                                                                              \
+                Expression x = E().getExpression(u.selectedChannel());                                      \
+                const LaneRef r = laneRef(x, u.selectedLane());                                             \
+                expr = static_cast<std::remove_reference<decltype(expr)>::type>(v);                         \
+                E().setExpression(u.selectedChannel(), x);                                                  \
+            },                                                                                              \
+            fmt, lo, hi, coarse, nullptr, false, shown                                                      \
+    }
+
+// The editor's top row.
+const Row kLaneRows[] = {
+    LANE_ROW("On", *r.on, 0, 1, 1, fmtOnOff, nullptr),
+    LANE_ROW("Length", *r.length, 1, kShiftSteps, 4, fmtInt, nullptr),
+    LANE_ROW("Advance", *r.advance, 0, static_cast<int>(ShiftAdvance::count) - 1, 1,
+             [](Ui&, int v, char* o, size_t n) { copyText(o, n, advanceName(v)); }, nullptr),
+    {"Units", [](Ui& u) { return static_cast<int>(E().getExpression(u.selectedChannel()).shift.units); },
+     [](Ui& u, int v) {
+         Expression x = E().getExpression(u.selectedChannel());
+         x.shift.units = static_cast<ShiftUnits>(v);
+         E().setExpression(u.selectedChannel(), x);
+     },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "Scale steps" : "Semitones"); }, 0,
+     static_cast<int>(ShiftUnits::count) - 1, 1, nullptr, false, [](Ui& u) { return u.selectedLane() == 0; }},
+};
+int laneRowCount(Ui& u) { return u.selectedLane() == 0 ? 4 : 3; }
+
 const Row& rowAt(int column, int index) { return column == 0 ? kChannelRows[index] : kGlobalRows[index]; }
 int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount; }
 int rowHi(Ui& u, const Row& r) { return r.hiFn ? r.hiFn(u) : r.hi; }
@@ -630,6 +726,8 @@ void Ui::adjust(int delta, bool coarse)
 void Ui::act(Button b, bool repeat)
 {
     const bool editing = held[static_cast<int>(Button::a)];
+    if (page == 2 && laneAct(b, repeat))
+        return;
     switch (b)
     {
         case Button::up:
@@ -677,7 +775,7 @@ void Ui::act(Button b, bool repeat)
         case Button::r2:
             if (editing)
                 break; // a page change mid-edit would edit the wrong row
-            page = 1 - page;
+            page = (page + (b == Button::r2 ? 1 : kPages - 1)) % kPages;
             snapModRow();
             break;
         case Button::b:
@@ -731,6 +829,111 @@ void Ui::act(Button b, bool repeat)
     }
 }
 
+// The Lanes page: the D-pad moves through the list of lanes, then the
+// editor's settings and steps; A + D-pad changes what's picked; Y clears a
+// step.
+bool Ui::laneAct(Button b, bool repeat)
+{
+    const bool editing = held[static_cast<int>(Button::a)];
+    const bool dir = b == Button::up || b == Button::down || b == Button::left || b == Button::right;
+    if (dir && editing)
+    {
+        const int d = b == Button::up || b == Button::right ? 1 : -1;
+        if (!(laneList && repeat)) // on / off: once a press
+            laneEdit(d, b == Button::up || b == Button::down);
+        return true;
+    }
+    if (b == Button::y && !held[static_cast<int>(Button::select)])
+    {
+        if (!laneList && laneRow > 0)
+        {
+            Expression x = E().getExpression(channel);
+            laneRef(x, lane).step[(laneRow - 1) * kLaneColumns + laneCol] = lane == 0 ? 0 : kLaneNone;
+            E().setExpression(channel, x);
+        }
+        return true;
+    }
+    if (!dir)
+        return false;
+
+    if (laneList)
+    {
+        if (b == Button::up || b == Button::down)
+            lane = (lane + (b == Button::down ? 1 : kLaneCount - 1)) % kLaneCount;
+        else if (b == Button::right && !repeat)
+            laneList = false;
+        if (laneRow == 0 && laneCol >= laneRowCount(*this))
+            laneCol = laneRowCount(*this) - 1;
+        return true;
+    }
+
+    switch (b)
+    {
+        case Button::up:
+            if (laneRow > 0)
+                laneRow--;
+            break;
+        case Button::down:
+            if (laneRow < 2)
+                laneRow++;
+            break;
+        case Button::left:
+            if (laneCol > 0)
+                laneCol--;
+            else if (!repeat)
+                laneList = true;
+            break;
+        default:
+            laneCol++;
+            break;
+    }
+    const int cols = laneRow == 0 ? laneRowCount(*this) : kLaneColumns;
+    if (laneCol >= cols)
+        laneCol = cols - 1;
+    return true;
+}
+
+void Ui::laneEdit(int delta, bool coarse)
+{
+    // In the list: on / off.
+    if (laneList)
+    {
+        Expression x = E().getExpression(channel);
+        bool& on = *laneRef(x, lane).on;
+        on = !on;
+        E().setExpression(channel, x);
+        return;
+    }
+    if (laneRow == 0)
+    {
+        const Row& r = kLaneRows[laneCol];
+        const int hi = rowHi(*this, r);
+        int v = r.get(*this) + delta * (coarse ? r.coarse : 1);
+        v = v < r.lo ? r.lo : (v > hi ? hi : v);
+        if (v != r.get(*this))
+            r.set(*this, v);
+        return;
+    }
+
+    // A step: by 1, or (up / down) by an octave for pitch, 4 otherwise.
+    Expression x = E().getExpression(channel);
+    LaneRef r = laneRef(x, lane);
+    int8_t& s = r.step[(laneRow - 1) * kLaneColumns + laneCol];
+    const int step = !coarse ? 1 : (lane == 0 ? (x.shift.units == ShiftUnits::scaleSteps ? 7 : 12) : 4);
+    int v = s + delta * step;
+    v = v < laneLo(lane) ? laneLo(lane) : (v > laneHi(lane) ? laneHi(lane) : v);
+    if (v == s)
+        return;
+    s = static_cast<int8_t>(v);
+    // Drawing on a lane that's off turns it on, so the change is heard.
+    if (!*r.on)
+    {
+        *r.on = true;
+        say(std::string(kLaneNames[lane]) + " lane on");
+    }
+    E().setExpression(channel, x);
+}
+
 //------------------------------------------------------------------------------
 // Screen
 
@@ -766,15 +969,15 @@ void Ui::drawHeader(Canvas& c)
     const Key k = E().getActiveGlobalKey();
     x = 280;
     x += label(c, x, cy, rootName(k.root), kText, kBody, Weight::bold);
-    const int tabsX = 568, tabW = 104;
+    const int tabsX = 540, tabW = 94;
     snprintf(buf, sizeof(buf), "%s", scaleName(k.scale));
     fit(c, buf, tabsX - 20 - (x + 10), kBody);
     label(c, x + 10, cy, buf, kSoft, kBody);
 
     // The pages (L2 / R2).
-    static const char* const pages[] = {"Settings", "Mods"};
-    c.rect(tabsX, by, 2 * tabW + 8, bs, kBg, 12);
-    for (int i = 0; i < 2; i++)
+    static const char* const pages[kPages] = {"Settings", "Mods", "Lanes"};
+    c.rect(tabsX, by, kPages * tabW + 8, bs, kBg, 12);
+    for (int i = 0; i < kPages; i++)
     {
         if (i == page)
             c.rect(tabsX + 4 + i * tabW, by + 4, tabW, bs - 8, kAccent, 9, 46);
@@ -785,8 +988,8 @@ void Ui::drawHeader(Canvas& c)
     // The beat in the bar, and the level.
     const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
     for (int i = 0; i < 4; i++)
-        c.rect(812 + i * 22, cy - 6, 12, 12, i == beat ? kAccent : kFaint, 6);
-    const int meterX = 912, meterW = 140;
+        c.rect(852 + i * 22, cy - 6, 12, 12, i == beat ? kAccent : kFaint, 6);
+    const int meterX = 950, meterW = 110;
     const int level = static_cast<int>(P().peak() * meterW);
     c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
     c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
@@ -899,6 +1102,11 @@ void Ui::drawPanel(Canvas& c)
         drawMods(c);
         return;
     }
+    if (page == 2)
+    {
+        drawLanes(c);
+        return;
+    }
     const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
     c.rect(kLeftX, kPanelY, kLeftW, h, kCard, 16);
     c.rect(kRightX, kPanelY, kRightW, h, kCard, 16);
@@ -982,6 +1190,122 @@ void Ui::drawMods(Canvas& c)
     }
 }
 
+// The Lanes page: the channel's lanes in a list at the left, the one picked
+// in an editor beside it: its settings, then its 32 steps as two rows of
+// bars, the ones past its length dimmed and the one playing lit.
+void Ui::drawLanes(Canvas& c)
+{
+    char buf[48];
+    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int listW = 260, gap = 12;
+    const int ex = kMargin + listW + gap, ew = kWidth - kMargin - ex;
+    Expression x = E().getExpression(channel);
+    const bool editing = held[static_cast<int>(Button::a)];
+
+    // The list.
+    c.rect(kMargin, kPanelY, listW, h, kCard, 16);
+    const int line = (h - 2 * kPanelPad) / kLaneCount;
+    for (int l = 0; l < kLaneCount; l++)
+    {
+        const LaneRef r = laneRef(x, l);
+        const int top = kPanelY + kPanelPad + l * line;
+        const bool here = l == lane;
+        if (here)
+            c.rect(kMargin + 8, top + 4, listW - 16, line - 8, kAccent, 10, laneList ? (editing ? 64 : 46) : 20);
+        c.rect(kMargin + 24, top + line / 2 - 5, 10, 10, *r.on ? kAccent : kFaint, 5);
+        label(c, kMargin + 46, top + line / 2 - 11, kLaneNames[l], here ? kText : kSoft, 22,
+              here ? Weight::bold : Weight::regular);
+        snprintf(buf, sizeof(buf), "%s  %d steps", *r.on ? "On" : "Off", *r.length);
+        label(c, kMargin + 46, top + line / 2 + 15, buf, kDim, 16);
+    }
+
+    // The editor: its name, what it does, and whether a progression is
+    // overriding it.
+    const LaneRef r = laneRef(x, lane);
+    const bool on = *r.on;
+    c.rect(ex, kPanelY, ew, h, kCard, 16);
+    const int hy = kPanelY + 34;
+    int tx = ex + 24;
+    tx += label(c, tx, hy, kLaneNames[lane], kText, kBody, Weight::bold);
+    const char* about = kLaneAbout[lane];
+    if (lane == 0 && E().isProgressing() && E().getProgressionMutesLanes())
+        about = "Off while the progression plays";
+    label(c, tx + 16, hy, about, kDim, 18);
+
+    // Its settings, as chips.
+    int cx = ex + 16;
+    const int chipY = kPanelY + 64, chipH = 44;
+    for (int i = 0; i < laneRowCount(*this); i++)
+    {
+        const Row& row = kLaneRows[i];
+        const bool here = !laneList && laneRow == 0 && laneCol == i;
+        row.fmt(*this, row.get(*this), buf, sizeof(buf));
+        if (i == 2 && laneFixedAdvance(lane))
+            copyText(buf, sizeof(buf), "Cycle");
+        const int lw = c.textWidth(row.label, 16), vw = c.textWidth(buf, 20, Weight::bold);
+        const int w = lw + vw + 44;
+        c.rect(cx, chipY, w, chipH, here ? kAccent : kBg, 12, here ? (editing ? 70 : 40) : 255);
+        label(c, cx + 16, chipY + chipH / 2, row.label, here ? kAccent : kDim, 16);
+        label(c, cx + 28 + lw, chipY + chipH / 2, buf, here && editing ? kHead : kText, 20, Weight::bold);
+        cx += w + 10;
+    }
+
+    // The steps.
+    const int gx = ex + 24, gw = ew - 48;
+    const int cellGap = 8;
+    const int cw = (gw - (kLaneColumns - 1) * cellGap) / kLaneColumns;
+    const int rowsTop = chipY + chipH + 22;
+    const int rowH = (kPanelY + h - 20 - rowsTop - 16) / 2;
+    const int playing = P().isPlaying() ? lanePlaying(channel, lane) : -1;
+    for (int i = 0; i < kShiftSteps; i++)
+    {
+        const int gr = i / kLaneColumns, gc = i % kLaneColumns;
+        const int px = gx + gc * (cw + cellGap);
+        const int py = rowsTop + gr * (rowH + 16);
+        const bool inside = i < *r.length;
+        const bool here = !laneList && laneRow == gr + 1 && laneCol == gc;
+        const bool now = i == playing && on;
+        const int v = r.step[i];
+
+        if (here)
+            c.rect(px - 3, py - 3, cw + 6, rowH + 6, kAccent, 12, editing ? 255 : 170);
+        c.rect(px, py, cw, rowH, now ? kStepHead : (inside ? kStep : kBg), 10);
+
+        // The bar: pitch both ways from the middle, other lanes up from
+        // the bottom by their value (none: no bar).
+        const int barTop = py + 26, barBot = py + rowH - 34, barH = barBot - barTop;
+        const uint32_t ink = !inside ? kFaint : (!on ? kDim : (now ? kHead : (lane == 0 ? kPulse : kAccent)));
+        if (lane == 0)
+        {
+            const int mid = barTop + barH / 2;
+            const int len = v * (barH / 2) / kMaxShift;
+            if (v)
+                c.rect(px + 6, len > 0 ? mid - len : mid, cw - 12, len > 0 ? len : -len, ink, 4);
+            c.rect(px + 6, mid, cw - 12, 1, inside ? kDim : kFaint);
+        }
+        else if (v >= 0)
+        {
+            const int len = (v + 1) * barH / (laneHi(lane) + 1);
+            c.rect(px + 6, barBot - len, cw - 12, len, ink, 4);
+        }
+
+        // Its number every four, and its value.
+        if (gc % 4 == 0)
+        {
+            snprintf(buf, sizeof(buf), "%d", i + 1);
+            label(c, px + cw / 2, py + 14, buf, inside ? kDim : kFaint, 13, Weight::bold, Align::center);
+        }
+        if (lane == 0 || v >= 0)
+            laneStepName(lane, v, buf, sizeof(buf));
+        else
+            copyText(buf, sizeof(buf), "-");
+        fit(c, buf, cw - 4, 15, Weight::bold);
+        const uint32_t tint = !inside ? kFaint : (here && editing ? kHead : (v == 0 && lane == 0 ? kDim : kText));
+        label(c, px + cw / 2, py + rowH - 17, buf, (lane != 0 && v < 0 && inside) ? kDim : tint, 15, Weight::bold,
+              Align::center);
+    }
+}
+
 void Ui::drawFooter(Canvas& c)
 {
     const int cy = kFooterMid;
@@ -1005,9 +1329,13 @@ void Ui::drawFooter(Canvas& c)
     static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"L2  R2", "page"},
                                            {"B", "mute"},       {"X", "on / off"},       {"C", "progression"},
                                            {"Start", "play"}};
+    static const char* const laneHints[][2] = {{"A + Pad", "edit"}, {"Y", "clear step"}, {"L1  R1", "channel"},
+                                               {"L2  R2", "page"},  {"B", "mute"},        {"Start", "play"}};
     int x = kMargin + 8;
-    for (const auto& h : hints)
+    const int count = page == 2 ? 6 : 7;
+    for (int i = 0; i < count; i++)
     {
+        const char* const* h = page == 2 ? laneHints[i] : hints[i];
         const int kw = c.textWidth(h[0], 17, Weight::bold) + 20;
         c.rect(x, cy - 14, kw < 30 ? 30 : kw, 28, kFaint, 8);
         label(c, x + (kw < 30 ? 30 : kw) / 2, cy, h[0], kText, 17, Weight::bold, Align::center);

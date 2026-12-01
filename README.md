@@ -82,11 +82,11 @@ taken as) at the bottom of the screen, for checking the mapping.
 | C | C | progression on/off (the Prog row's), at the launch point |
 | X | A | channel on/off |
 | L1 / R1 | Q / E | previous / next channel |
-| L2 / R2 | 1 / 3 | page: Settings, Mods |
+| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
-Y and Z are free for the pages to come. On the **Set** and **Font**
+Y clears a step on the Lanes page; Z is free. On the **Set** and **Font**
 rows, A + D-pad picks a file and letting go of A loads it (a set while
 playing starts at the launch point).
 
@@ -96,6 +96,15 @@ Phase for the smooth shapes, the rhythm for the Euclidean ones, Target for
 Mod amount / Mod rate, CC, Delay and Fade for MIDI CC and Fine pitch. With a
 SoundFont, CC reaches TinySoundFont, which acts on volume (7), pan (10) and
 expression (11), not on a filter.
+
+**Lanes** lists the channel's lanes at the left: Pitch (the Shift lane:
+semitones or scale steps added to the notes) and Mode, Division, Order,
+Chord, Sample and Pulses (each step sets that setting, or `-` for the
+channel's own). Right goes into the one picked: its On, Length, Advance (and
+Units for Pitch), then its 32 steps as bars in two rows of 16. A + left/right
+changes a step by 1, A + up/down by an octave (pitch) or 4; Y clears it.
+Drawing on a lane that's off turns it on. In the list, A + D-pad turns the
+lane on or off.
 
 Edits are heard straight away (rhythm and key changes at the launch point,
 as on the Tracker with Shift held).
@@ -110,7 +119,7 @@ as on the Tracker with Shift held).
 ## Plan
 
 1. Mac: engine + SoundFont piano + a first screen. *(done)*
-2. More of the Tracker's pages: SEQ note entry, modulators *(done)*, Shift lanes, the
+2. More of the Tracker's pages: SEQ note entry, modulators *(done)*, Shift lanes *(done)*, the
    Perform page (Freeze, chord and mode tools), scenes and chains.
 3. Android: an APK for the Retroid. *(first build: SDL's AAudio output;
    latency and the button mapping to check on the device, Oboe if needed)*
