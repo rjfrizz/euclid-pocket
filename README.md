@@ -141,6 +141,13 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 
+**Voice lead** (a channel's settings, under Spread): each chord is voiced
+nearest the one before. The bass (the chord's lowest note) stays where the
+channel put it; the upper voices keep their notes but move by octaves to
+the places closest to the last chord's, so common tones hold and the rest
+move by step instead of the whole chord jumping. Saved in the set (the
+engine does it, so the Tracker's firmware has it too).
+
 A channel's **Name** row picks a name from the engine's list (Kick, Snare,
 Bass, Pad...: the Tracker's, saved in the set), or **Sound's**: the name of
 the sound it plays. A channel's on / off is its **On** row (Settings, left column): staged, so

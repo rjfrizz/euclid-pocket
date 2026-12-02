@@ -165,6 +165,9 @@ const Row kChannelRows[] = {
      },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, chordSpreadName(static_cast<uint8_t>(v))); }, 0, kMaxSpread,
      1},
+    // Each chord voiced nearest the last (the engine's voiceLeadChord): the
+    // bass stays the channel's, the upper voices move the least they can.
+    EXPR_ROW("Voice lead", voiceLead, 0, 1, 1, fmtOnOff),
     EXPR_ROW("Chord %", chordChance, 0, 100, 10, fmtPercent),
     {"Octave", [](Ui& u) { return static_cast<int>(E().getExpression(u.selectedChannel()).octave); },
      [](Ui& u, int v) {
@@ -707,7 +710,7 @@ constexpr int kChannelsY = 88;
 constexpr int kChannelLine = 42;
 constexpr int kPanelY = kChannelsY + 8 * kChannelLine + 12;
 constexpr int kPanelPad = 8;
-constexpr int kPanelLine = 30;
+constexpr int kPanelLine = 29;
 constexpr int kLeftX = kMargin;
 constexpr int kLeftW = 716;
 constexpr int kRightX = kLeftX + kLeftW + 12;
