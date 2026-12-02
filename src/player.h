@@ -70,4 +70,7 @@ class Player
     bool sendClock = false;
     bool startPending = false;
     std::atomic<float> lastPeak{0};
+    // Freeze's level: the mix's loudness while playing (a few seconds'
+    // average), and while frozen, the gain that keeps it there.
+    float playingPower = 0, frozenPower = 0, duck = 1;
 };

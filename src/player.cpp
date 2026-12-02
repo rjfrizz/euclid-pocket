@@ -208,6 +208,42 @@ void Player::render(float* out, int frames)
             samplesToNext -= n;
         done += n;
     }
+    // Freeze holds every channel's notes at once, with no gaps between them:
+    // far louder than the rhythms were (pads most of all). While frozen the
+    // mix is turned down to the loudness it had while playing (never up),
+    // quickly; after, back up slowly.
+    {
+        double sum = 0;
+        for (int i = 0; i < 2 * frames; i++)
+            sum += out[i] * out[i];
+        const float power = static_cast<float>(sum / (2 * frames));
+        const float dt = static_cast<float>(frames) / sampleRate;
+        float target = 1;
+        if (euclidEngine.isFrozen())
+        {
+            frozenPower += (power - frozenPower) * (1 - expf(-dt / 0.25f));
+            const float ref = playingPower > 0.0009f ? playingPower : 0.0009f; // a floor: -30 dB
+            if (frozenPower > ref)
+                target = sqrtf(ref / frozenPower);
+        }
+        else
+        {
+            if (playing)
+                playingPower += (power - playingPower) * (1 - expf(-dt / 3.0f));
+            frozenPower = power;
+        }
+        const float tau = target < duck ? 0.08f : 0.4f; // down fast, up slow
+        const float next = duck + (target - duck) * (1 - expf(-dt / tau));
+        if (duck < 0.999f || next < 0.999f)
+            for (int i = 0; i < frames; i++)
+            {
+                const float g = duck + (next - duck) * (i + 1) / frames;
+                out[2 * i] *= g;
+                out[2 * i + 1] *= g;
+            }
+        duck = next;
+    }
+
     // (Sound's limiter keeps it below clipping.)
     float p = 0;
     for (int i = 0; i < 2 * frames; i++)
