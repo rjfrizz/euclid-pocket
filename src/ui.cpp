@@ -694,7 +694,7 @@ const SynthColumn kSynthColumns[] = {
      8,
      {synth::kAttack, synth::kDecay, synth::kSustain, synth::kRelease, synth::kAttack2, synth::kDecay2,
       synth::kSustain2, synth::kRelease2}},
-    {"LFO and level", 4, {synth::kLfoRate, synth::kVibrato, synth::kLfoFilter, synth::kLevel}},
+    {"LFO and level", 5, {synth::kLfoRate, synth::kVibrato, synth::kLfoFilter, synth::kLevel, synth::kVelocity}},
 };
 constexpr int kSynthColumnCount = sizeof(kSynthColumns) / sizeof(kSynthColumns[0]);
 
@@ -2738,7 +2738,7 @@ void Ui::drawSynth(Canvas& c)
 
     // Under the LFO: the sound, and whether it's been changed.
     const int x3 = kMargin + 3 * (w + gap);
-    int y = kPanelY + 52 + 4 * kPanelLine + 40;
+    int y = kPanelY + 52 + 5 * kPanelLine + 40;
     label(c, x3 + 18, y, "Sound", kDim, 16);
     snprintf(buf, sizeof(buf), "%s", synth::preset(snd.stripSynthPreset(s)).name);
     fit(c, buf, w - 36, 24, Weight::bold);

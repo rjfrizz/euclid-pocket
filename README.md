@@ -26,7 +26,10 @@ so a Tracker set (`Sets/*.eus`) plays here.
   Each part plays its own copy, which the **Synth** page edits: two
   oscillators (sine, triangle, saw, square; FM from B to A; a detuned twin),
   noise, a pitch envelope, a resonant low / band / high pass filter with its
-  own envelope, an amp envelope and an LFO. Edits are saved with the set.
+  own envelope, an amp envelope and an LFO. **Velocity** (on by default)
+  sets how much a note's velocity moves it: soft notes quieter and darker,
+  hard ones louder and brighter (the FM and filter opening). Edits are saved
+  with the set.
 - **Samples** (`.wav`, 16/24/32-bit or float, mono or stereo, any rate): put
   them in `samples/`, in folders. They're listed after the SoundFont's
   presets in the **Sound** row, and load when the app starts.

@@ -52,6 +52,7 @@ enum Param : int
     kVibrato,
     kLfoFilter,
     kLevel,
+    kVelocity, // how much velocity moves level and brightness (added last, so saved patches load)
     kParamCount
 };
 
@@ -118,7 +119,7 @@ class Engine
         int strip = 0, note = 0;
         const Patch* patch = nullptr;
         float velocity = 1; // the level, by velocity
-        float touch = 1;    // velocity 0..1, for the FM's brightness
+        float touch = 1;    // velocity as brightness: 0..1 (1 with Velocity at 0)
         double phaseA = 0, phaseA2 = 0, phaseB = 0;
         float lfoPhase = 0;
         float pitchEnv = 0; // 1 falling to 0

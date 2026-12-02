@@ -47,6 +47,7 @@ const ParamInfo kParams[kParamCount] = {
     {"Vibrato", 0, 127, 8, 0, kNumber},
     {"LFO filter", 0, 127, 8, 0, kNumber},
     {"Level", 0, 127, 10, 100, kNumber},
+    {"Velocity", 0, 127, 10, 100, kNumber},
 };
 
 // 0: 1 ms .. 127: 10 s, evenly by ratio (64 is about 100 ms).
@@ -291,9 +292,12 @@ void Engine::noteOn(int strip, const Patch* patch, int note, int velocity)
     v->strip = strip;
     v->note = note;
     v->patch = patch;
+    // Velocity: at 0 every note the same; at 127 soft notes quiet and dark,
+    // hard ones loud and bright (the FM and filter opening with it).
     const float vel = velocity / 127.0f;
-    v->velocity = 0.2f + 0.8f * vel * vel;
-    v->touch = vel;
+    const float sens = patch->v[kVelocity] / 127.0f;
+    v->velocity = (1 - sens) + sens * (0.1f + 0.9f * vel * vel);
+    v->touch = (1 - sens) + sens * vel;
     v->pitchEnv = 1;
     v->env1.stage = 1;
     v->env2.stage = 1;
@@ -354,11 +358,12 @@ void Engine::control(Voice& v, float bend)
     // How far B moves A's phase, in cycles: FM up to 3/4 of one, FM env up to
     // 1 1/4 more at the start of a hard note (softer notes, less: brighter as
     // they're hit harder, as an electric piano barks).
-    v.fm = p[kFm] / 127.0f * 0.75f + p[kFmEnv] / 127.0f * 1.25f * v.env2.level * (0.3f + 0.7f * v.touch);
+    v.fm = (p[kFm] / 127.0f * 0.75f + p[kFmEnv] / 127.0f * 1.25f * v.env2.level) * (0.15f + 0.85f * v.touch * v.touch);
 
     // The cutoff, in semitones above 20 Hz: the knob, Env 2, the key, the LFO.
     float semis = p[kCutoff] / 127.0f * 120.0f;
-    semis += p[kFilterEnv] / 64.0f * 96.0f * v.env2.level * (0.5f + 0.5f * v.velocity);
+    semis += p[kFilterEnv] / 64.0f * 96.0f * v.env2.level * (0.3f + 0.7f * v.touch);
+    semis -= (1 - v.touch) * 24.0f * p[kVelocity] / 127.0f; // soft notes a little darker
     semis += (v.note - 60) * p[kKeyTrack] / 127.0f;
     semis += lfo * p[kLfoFilter] / 127.0f * 36.0f;
     float hz = 20.0f * powf(2.0f, semis / 12.0f);
