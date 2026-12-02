@@ -212,8 +212,9 @@ struct OneShot
 const OneShot kOneShots[] = {
     // A minor Dorian vamp leaning on its bVII until the bVII is home (Koln).
     {"Key: Koln to bVII", 4, {{0, kDor, 8}, {10, kMix, 8}, {0, kDor, 4}, {10, kMix, 4}}},
-    // Gospel: I and IV, the I turning dominant, then the IV is home.
-    {"Key: gospel to IV", 4, {{0, kMaj, 8}, {5, kMaj, 4}, {0, kMix, 4}, {5, kMaj, 4}}},
+    // Gospel: rocking I and IV a while, the I turning dominant, then the IV
+    // is home.
+    {"Key: gospel to IV", 5, {{0, kMaj, 8}, {5, kMaj, 8}, {0, kMaj, 4}, {0, kMix, 4}, {5, kMaj, 4}}},
     // The Mixolydian rock of I, bVII and IV, settling on bVII.
     {"Key: bVII home", 4, {{0, kMaj, 8}, {10, kMaj, 8}, {5, kMaj, 4}, {10, kMaj, 4}}},
     // The tonic brightened to Lydian (its #4 the fifth's leading note).
