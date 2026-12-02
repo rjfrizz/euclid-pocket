@@ -132,11 +132,20 @@ class Ui
     bool heating = false;
     uint32_t heatFrom = 0;
     float heat = 0;    // 0..1
+    int heatDir = 1;   // Z: 1 heat, -1 cool (Z + down / up)
     struct Cool
     {
-        uint8_t velocity, gate, range;
+        uint8_t velocity, gate, range, probability;
     } cool[8];         // each channel's, before the heat
-    void heatTick();
+    void heatTick(bool force = false);
+
+    // Fill (X) + left / right: the channels' range lifted 0-3 octaves while
+    // X is held, from each channel's own (rangeBase).
+    int rangeLift = 0;
+    bool rangeSaved = false;
+    uint8_t rangeBase[8];
+    void liftRange(int d);
+    void dropRange();
 
     // Quick shifts: B or C held with the D-pad. Tapped alone they act on
     // release (mute; progression on / off). B + up / down: the channel's

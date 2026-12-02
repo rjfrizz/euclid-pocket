@@ -50,6 +50,12 @@ class Player
     bool clockOut() const { return sendClock; }
     void setClockOut(bool on) { sendClock = on; }
 
+    // Octaves on top (Freeze + up / down): every note a part plays also an
+    // octave (or two) up, softer; changing it adds or takes away the copies
+    // of the notes sounding now. 0-2.
+    void setOctaves(int n);
+    int octaves() const { return octavesUp; }
+
     // Called by the engine's output, on the audio thread.
     void midiNote(int part, int note, int velocity); // velocity 0: off
     void midiMessage(const uint8_t* bytes, int count);
@@ -73,4 +79,5 @@ class Player
     // Freeze's level: the mix's loudness while playing (a few seconds'
     // average), and while frozen, the gain that keeps it there.
     float playingPower = 0, frozenPower = 0, duck = 1;
+    int octavesUp = 0;
 };

@@ -1732,32 +1732,50 @@ uint32_t heatMs() { return static_cast<uint32_t>(16 * 60000.0f / P().getTempo())
 int Ui::pulseBoostNow() const
 {
     const int fill = held[static_cast<int>(Button::x)] ? fillAmount : 0;
-    const int h = heating ? static_cast<int>(heat * 6 + 0.5f) : 0;
+    const int h = heating && heatDir > 0 ? static_cast<int>(heat * 6 + 0.5f) : 0;
     return fill > h ? fill : h;
 }
 
-// Heat, every frame it's held: each channel from where it was toward hot.
-void Ui::heatTick()
+// Heat (or Cool), every frame it's held: each channel from where it was
+// toward hot (louder, shorter, wider, busier) or cool (softer, longer,
+// narrower, sparser: fewer notes by chance, as pulses can't be taken away).
+void Ui::heatTick(bool force)
 {
     if (!heating)
         return;
     const float h = fminf(1.0f, static_cast<float>(now - heatFrom) / heatMs());
-    if (h - heat < 0.02f && h < 1)
+    if (!force && h - heat < 0.02f && h < 1)
         return;
     heat = h;
     for (int ch = 0; ch < kChannels; ch++)
     {
         Expression x = E().getExpression(ch);
         const Cool& c = cool[ch];
-        const int base = c.gate >= kGateLegato ? kGateLegato - 1 : c.gate;
-        const uint8_t v = static_cast<uint8_t>(c.velocity + (127 - c.velocity) * h + 0.5f);
-        const uint8_t g = static_cast<uint8_t>(fmaxf(1, base * (1 - 0.6f * h) + 0.5f));
-        const uint8_t r = static_cast<uint8_t>(c.range + static_cast<int>(2 * h + 0.5f) > 4 ? 4 : c.range + static_cast<int>(2 * h + 0.5f));
-        if (x.velocity != v || x.gate != g || x.range != r)
+        int v, g, add, chance;
+        if (heatDir > 0)
         {
-            x.velocity = v;
-            x.gate = g;
-            x.range = r;
+            const int base = c.gate >= kGateLegato ? kGateLegato - 1 : c.gate;
+            v = static_cast<int>(c.velocity + (127 - c.velocity) * h + 0.5f);
+            g = static_cast<int>(fmaxf(1, base * (1 - 0.6f * h) + 0.5f));
+            add = static_cast<int>(2 * h + 0.5f);
+            chance = c.probability;
+        }
+        else
+        {
+            v = static_cast<int>(fmaxf(1, c.velocity * (1 - 0.45f * h) + 0.5f));
+            const int longest = c.gate >= 100 ? c.gate : 100; // to a full step
+            g = c.gate >= kGateLegato ? c.gate : static_cast<int>(c.gate + (longest - c.gate) * h + 0.5f);
+            add = -static_cast<int>(2 * h + 0.5f);
+            chance = static_cast<int>(c.probability * (1 - 0.55f * h) + 0.5f);
+        }
+        int r = c.range + add + rangeLift;
+        r = r < 1 ? 1 : (r > 4 ? 4 : r);
+        if (x.velocity != v || x.gate != g || x.range != r || x.probability != chance)
+        {
+            x.velocity = static_cast<uint8_t>(v);
+            x.gate = static_cast<uint8_t>(g);
+            x.range = static_cast<uint8_t>(r);
+            x.probability = static_cast<uint8_t>(chance);
             E().setExpression(ch, x);
         }
     }
@@ -1772,16 +1790,66 @@ void Ui::heatStop(bool restore)
         return;
     heating = false;
     heat = 0;
+    heatDir = 1;
     if (restore)
         for (int ch = 0; ch < kChannels; ch++)
         {
             Expression x = E().getExpression(ch);
             x.velocity = cool[ch].velocity;
             x.gate = cool[ch].gate;
-            x.range = cool[ch].range;
+            const int r = cool[ch].range + rangeLift;
+            x.range = static_cast<uint8_t>(r > 4 ? 4 : r);
+            x.probability = cool[ch].probability;
             E().setExpression(ch, x);
         }
     E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
+}
+
+// Fill + left / right: the higher octaves, Heat's range without the rest.
+void Ui::liftRange(int d)
+{
+    if (!rangeSaved)
+    {
+        for (int ch = 0; ch < kChannels; ch++)
+            rangeBase[ch] = heating ? cool[ch].range : E().getExpression(ch).range;
+        rangeSaved = true;
+    }
+    rangeLift = rangeLift + d < 0 ? 0 : (rangeLift + d > 3 ? 3 : rangeLift + d);
+    if (heating)
+    {
+        heatTick(true);
+        return;
+    }
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        Expression x = E().getExpression(ch);
+        const int r = rangeBase[ch] + rangeLift;
+        if (x.range != (r > 4 ? 4 : r))
+        {
+            x.range = static_cast<uint8_t>(r > 4 ? 4 : r);
+            E().setExpression(ch, x);
+        }
+    }
+}
+
+// X let go: the range back as it was.
+void Ui::dropRange()
+{
+    if (!rangeSaved)
+        return;
+    rangeLift = 0;
+    rangeSaved = false;
+    if (heating)
+    {
+        heatTick(true);
+        return;
+    }
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        Expression x = E().getExpression(ch);
+        x.range = rangeBase[ch];
+        E().setExpression(ch, x);
+    }
 }
 
 bool Ui::perform(Button b) const
@@ -1811,8 +1879,9 @@ void Ui::performPress(Button b)
             for (int ch = 0; ch < kChannels; ch++)
             {
                 const Expression x = E().getExpression(ch);
-                cool[ch] = {x.velocity, x.gate, x.range};
+                cool[ch] = {x.velocity, x.gate, rangeSaved ? rangeBase[ch] : x.range, x.probability};
             }
+            heatDir = 1;
             heating = true;
             heatFrom = now;
             heat = 0;
@@ -1828,8 +1897,10 @@ void Ui::performRelease(Button b)
     {
         case Button::x:
             E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
+            dropRange();
             break;
         case Button::y:
+            P().setOctaves(0);
             if (E().isFrozen())
                 E().unfreeze();
             morph = 0;
@@ -1842,8 +1913,9 @@ void Ui::performRelease(Button b)
     }
 }
 
-// While X or Y is held the D-pad plays it: Fill's amount (up / down),
-// Freeze's morph (left / right). (Z, Heat, builds by itself.)
+// While X, Y or Z is held the D-pad plays it: Fill's amount (up / down)
+// and range (left / right); Freeze's slide (left / right) and octaves on
+// top (up / down); Heat or Cool (up / down).
 bool Ui::performDir(Button b, bool repeat)
 {
     const bool dir = b == Button::up || b == Button::down || b == Button::left || b == Button::right;
@@ -1853,6 +1925,8 @@ bool Ui::performDir(Button b, bool repeat)
     const int d = b == Button::up || b == Button::right ? 1 : -1;
     if (held[static_cast<int>(Button::y)] && E().isFrozen())
     {
+        if (!horizontal && !repeat)
+            P().setOctaves(P().octaves() + d);
         if (horizontal)
         {
             morph = morph + d * 125;
@@ -1870,10 +1944,25 @@ bool Ui::performDir(Button b, bool repeat)
             fillAmount = fillAmount + d < 1 ? 1 : (fillAmount + d > 16 ? 16 : fillAmount + d);
             E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
         }
+        else if (!repeat)
+            liftRange(d);
         return true;
     }
-    (void)repeat;
-    return heating; // the D-pad does nothing while Heat builds
+    if (heating)
+    {
+        // Up: heat, down: cool; changing over starts it building again
+        // from where the channels were.
+        const int dir = !horizontal && !repeat ? d : heatDir;
+        if (dir != heatDir)
+        {
+            heatDir = dir;
+            heatFrom = now;
+            heat = 0;
+            heatTick(true);
+        }
+        return true;
+    }
+    return false;
 }
 
 // The header's pill while one's held: what's playing, in amber.
@@ -1882,14 +1971,19 @@ void Ui::drawPerform(Canvas& c, int x, int y, int w, int h)
     std::string text;
     if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
         text += "FILL +" + std::to_string(E().getPulseBoost());
+    if (rangeLift > 0)
+        text += (text.empty() ? "" : "  ") + std::string("RANGE +") + std::to_string(rangeLift);
     if (E().isFrozen())
     {
         char m[24];
         snprintf(m, sizeof(m), morph ? "FREEZE > %d.%d" : "FREEZE", morph / 1000, morph % 1000 / 100);
         text += (text.empty() ? "" : "  ") + std::string(m);
+        if (P().octaves() > 0)
+            text += " +" + std::to_string(P().octaves()) + " OCT";
     }
     if (heating)
-        text += (text.empty() ? "" : "  ") + std::string("HEAT ") + std::to_string(static_cast<int>(heat * 100 + 0.5f)) + "%";
+        text += (text.empty() ? "" : "  ") + std::string(heatDir > 0 ? "HEAT " : "COOL ") +
+                std::to_string(static_cast<int>(heat * 100 + 0.5f)) + "%";
     c.rect(x, y, w, h, kPulse, 12, 52);
     char buf[64];
     snprintf(buf, sizeof(buf), "%s", text.c_str());
@@ -2114,7 +2208,7 @@ void Ui::drawHeader(Canvas& c)
         c.rect(868, by, 200, bs, kAccent, 12, 46);
         label(c, 968, cy, "^IV  >V  vbVII  <vi", kAccent, 15, Weight::bold, Align::center);
     }
-    else if (E().getPulseBoost() > 0 || E().isFrozen() || heating)
+    else if (E().getPulseBoost() > 0 || E().isFrozen() || heating || rangeLift > 0)
         drawPerform(c, 868, by, 200, bs);
     else if (playing && anythingPending())
     {
@@ -2834,11 +2928,12 @@ void Ui::drawFooter(Canvas& c)
     // A performance button held: what the D-pad does with it.
     const char* playing = nullptr;
     if (held[static_cast<int>(Button::y)] && E().isFrozen())
-        playing = "Freeze: left / right slides the held notes toward the next ones";
+        playing = "Freeze: left / right slides toward the next notes, up / down adds octaves on top";
     else if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
-        playing = "Fill: up / down for more or fewer extra pulses";
+        playing = "Fill: up / down more or fewer pulses, left / right the range (higher octaves)";
     else if (heating)
-        playing = "Heat builds while held: louder, shorter, wider, busier. Let go to cool off";
+        playing = heatDir > 0 ? "Heat builds: louder, shorter, wider, busier. Down: cool instead"
+                              : "Cool builds: softer, longer, narrower, sparser. Up: heat instead";
     if (playing)
     {
         label(c, kMargin + 8, cy, playing, kPulse, 22);

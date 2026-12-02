@@ -36,22 +36,95 @@ uint8_t level(int strip, uint8_t velocity)
 bool toSound(int part) { return part < 0 || part >= Sound::kParts || snd().mix(part).out != Sound::kMidi; }
 bool toMidi(int part) { return part >= 0 && part < Sound::kParts && snd().mix(part).out != Sound::kInternal; }
 
+// A note to a part's sound and / or MIDI (velocity 0: off).
+void sendNote(int part, int note, int velocity)
+{
+    if (note < 0 || note > 127)
+        return;
+    if (toSound(part))
+    {
+        if (velocity)
+            snd().noteOn(part, note, velocity);
+        else
+            snd().noteOff(part, note);
+    }
+    if (toMidi(part))
+        Player::get().midiNote(part, note, velocity);
+}
+
+// The octave layer: each part's notes sounding, and which copies above
+// them are playing (bit k-1: k octaves up).
+struct Sounding
+{
+    uint8_t note, velocity, copies;
+};
+constexpr int kSounding = 24;
+Sounding sounding[Sound::kParts][kSounding];
+uint8_t soundingCount[Sound::kParts];
+int octaveLayer = 0;
+
+bool noteSounding(int part, int note)
+{
+    for (int i = 0; i < soundingCount[part]; i++)
+    {
+        const Sounding& s = sounding[part][i];
+        if (s.note == note)
+            return true;
+        for (int k = 1; k <= 2; k++)
+            if ((s.copies >> (k - 1)) & 1 && s.note + 12 * k == note)
+                return true;
+    }
+    return false;
+}
+
+// Brings one sounding note's copies to `want` octaves up (softer, and not
+// on a note already sounding, which its note-off would cut).
+void setCopies(int part, Sounding& s, int want)
+{
+    for (int k = 1; k <= 2; k++)
+    {
+        const bool on = (s.copies >> (k - 1)) & 1;
+        const int note = s.note + 12 * k;
+        if (k <= want && !on && note <= 127 && !noteSounding(part, note))
+        {
+            sendNote(part, note, s.velocity * 3 / 4 > 0 ? s.velocity * 3 / 4 : 1);
+            s.copies = static_cast<uint8_t>(s.copies | (1 << (k - 1)));
+        }
+        else if (k > want && on)
+        {
+            sendNote(part, note, 0);
+            s.copies = static_cast<uint8_t>(s.copies & ~(1 << (k - 1)));
+        }
+    }
+}
+
 void onNoteOn(uint8_t note, uint8_t velocity, uint8_t channel)
 {
     const int part = channel - 1;
     velocity = level(part, velocity);
-    if (toSound(part))
-        snd().noteOn(part, note, velocity);
-    if (toMidi(part))
-        Player::get().midiNote(part, note, velocity);
+    sendNote(part, note, velocity);
+    if (part < 0 || part >= Sound::kParts)
+        return;
+    if (soundingCount[part] < kSounding)
+    {
+        Sounding& s = sounding[part][soundingCount[part]++];
+        s = {note, velocity, 0};
+        setCopies(part, s, octaveLayer);
+    }
 }
 void onNoteOff(uint8_t note, uint8_t channel)
 {
     const int part = channel - 1;
-    if (toSound(part))
-        snd().noteOff(part, note);
-    if (toMidi(part))
-        Player::get().midiNote(part, note, 0);
+    sendNote(part, note, 0);
+    if (part < 0 || part >= Sound::kParts)
+        return;
+    for (int i = 0; i < soundingCount[part]; i++)
+        if (sounding[part][i].note == note)
+        {
+            setCopies(part, sounding[part][i], 0);
+            sounding[part][i] = sounding[part][--soundingCount[part]];
+            break;
+        }
 }
 void onSampleOn(uint8_t ch, uint8_t instrument, uint8_t note, uint8_t velocity)
 {
@@ -142,6 +215,8 @@ void Player::stop()
     playing = false;
     euclidEngine.stop();
     snd.allOff();
+    for (uint8_t& n : soundingCount)
+        n = 0;
     // MIDI: stop, and every note off on the parts that send.
     if (sendClock)
     {
@@ -253,6 +328,16 @@ void Player::render(float* out, int frames)
             p = a;
     }
     lastPeak = p;
+}
+
+void Player::setOctaves(int n)
+{
+    n = n < 0 ? 0 : (n > 2 ? 2 : n);
+    std::lock_guard<std::recursive_mutex> g(mutex);
+    octavesUp = octaveLayer = n;
+    for (int part = 0; part < Sound::kParts; part++)
+        for (int i = 0; i < soundingCount[part]; i++)
+            setCopies(part, sounding[part][i], n);
 }
 
 // A message due at the engine's place in this block, a block later: the
