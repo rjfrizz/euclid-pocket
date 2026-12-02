@@ -33,6 +33,11 @@ class Player
     // The audio callback: interleaved stereo float.
     void render(float* out, int frames);
 
+    // Where the engine is in its 4-bar launch cycle (micro-steps since Play,
+    // as its own count: not moving while Freeze holds the clock), for the
+    // screen's count to the next launch point.
+    uint32_t launchPosition() const { return launchPos; }
+
     // Frames rendered since init: during render(), the sample the engine is at.
     uint64_t frame() const { return framePos; }
 
@@ -61,6 +66,7 @@ class Player
     int blockAt = 0;          //   the engine is (for MIDI times)
     uint64_t blockNs = 0;     // when the block started
     uint32_t microSteps = 0;  // since Play, for the clock
+    std::atomic<uint32_t> launchPos{0};
     bool sendClock = false;
     bool startPending = false;
     std::atomic<float> lastPeak{0};

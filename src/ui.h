@@ -137,6 +137,24 @@ class Ui
         uint8_t velocity, gate, range;
     } cool[8];         // each channel's, before the heat
     void heatTick();
+
+    // Quick shifts: B or C held with the D-pad. Tapped alone they act on
+    // release (mute; progression on / off). B + up / down: the channel's
+    // pulses, + left / right: its rotation. C + the D-pad: a key change to a
+    // neighbouring key (up IV, right V, down bVII, left vi).
+    bool bArmed = false, bUsed = false;
+    bool cArmed = false, cUsed = false;
+    bool shortcutDir(Button b, bool repeat);
+    void compass(Button b);
+    void toggleProgression();
+    void startProgression(int index, bool trimmed = false);
+
+    // Something waiting for the launch point (a queued progression; the
+    // engine knows about edits and keys), for the header's count to it.
+    bool queuedProg = false;
+    uint32_t lastPhase = 0;
+    int launchRemaining() const; // micro-steps to the next launch point
+    bool anythingPending() const;
     void heatStop(bool restore);
     int pulseBoostNow() const; // Fill's and Heat's together
     bool perform(Button b) const;

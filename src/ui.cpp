@@ -1227,6 +1227,18 @@ void Ui::release(Button b)
         return;
     held[i] = false;
     performRelease(b);
+    if (b == Button::b && bArmed)
+    {
+        bArmed = false;
+        if (!bUsed)
+            E().setMuted(channel, !E().getExpression(channel).muted);
+    }
+    if (b == Button::c && cArmed)
+    {
+        cArmed = false;
+        if (!cUsed)
+            toggleProgression();
+    }
     if (b == Button::a && page == 5 && setsArmed)
     {
         setsArmed = false;
@@ -1267,6 +1279,15 @@ void Ui::update(uint32_t ms)
     }
 
     heatTick();
+
+    // Past a launch point: what was queued has started.
+    {
+        const uint32_t span = launchToMicroSteps(E().getLaunch());
+        const uint32_t phase = P().launchPosition() % span;
+        if (phase < lastPhase || !P().isPlaying())
+            queuedProg = false;
+        lastPhase = phase;
+    }
 
     // New MIDI devices (plugged in, found by a scan, opened).
     if (now - midiListAt > 3000)
@@ -1339,6 +1360,123 @@ void Ui::setsAction(bool save)
         scene((setsRow - 1) * 2 + (setsCol - 4), save);
 }
 
+//------------------------------------------------------------------------------
+// Quick shifts
+
+void Ui::startProgression(int index, bool trimmed)
+{
+    // A key change from the compass leaves out its opening chord (the key
+    // it starts in, already playing), so it moves from the launch point.
+    static Progression quick;
+    const Progression* src = &progAt(index);
+    if (trimmed && isOneShot(index) && src->count > 2)
+    {
+        quick = *src;
+        quick.count = static_cast<uint8_t>(src->count - 1);
+        for (int s = 0; s < quick.count; s++)
+            quick.slot[s] = src->slot[s + 1];
+        src = &quick;
+    }
+    const Progression& p = *src;
+    if (P().isPlaying())
+    {
+        E().queueProgression(&p);
+        queuedProg = true;
+    }
+    else
+        E().startProgression(p);
+}
+
+void Ui::toggleProgression()
+{
+    if (E().isProgressing())
+    {
+        E().stopProgression();
+        say("Progression off");
+        return;
+    }
+    startProgression(progIndex);
+    say(isOneShot(progIndex) ? std::string("Key change: ") + progAt(progIndex).name + ", then it stays"
+                             : std::string("Progression: ") + progAt(progIndex).name);
+}
+
+// C + the D-pad: to a neighbouring key, by one of the key changes.
+void Ui::compass(Button b)
+{
+    const char* name = b == Button::up      ? "Key: gospel to IV"
+                       : b == Button::right ? "Key: Lydian to V"
+                       : b == Button::down  ? "Key: bVII home"
+                                            : "Key: drift to vi";
+    int index = -1;
+    for (int k = 0; k < kOneShotCount; k++)
+        if (strcmp(kOneShots[k].name, name) == 0)
+            index = progressionPresetCount() + k;
+    if (index < 0)
+        return;
+    // Where it lands: from the key now (a progression's home, if one plays).
+    const Key from = E().isProgressing() ? E().getProgressionHome() : E().getLiveGlobalKey();
+    const Progression& p = progAt(index);
+    const ProgSlot& last = p.slot[p.count - 1];
+    startProgression(index, true);
+    say(std::string("Key change: ") + p.name + ", to " + rootName((from.root + last.root) % 12) + " " +
+        scaleName(last.scale) + (P().isPlaying() ? " from the launch point" : ""));
+}
+
+// B or C held: the D-pad shifts. True if it took the press.
+bool Ui::shortcutDir(Button b, bool repeat)
+{
+    const bool dir = b == Button::up || b == Button::down || b == Button::left || b == Button::right;
+    if (!dir || held[static_cast<int>(Button::a)])
+        return false;
+    if (held[static_cast<int>(Button::b)] && bArmed)
+    {
+        bUsed = true;
+        const Rhythm r = E().getRhythm(channel);
+        const int steps = r.steps ? r.steps : 1;
+        char buf[64];
+        if (b == Button::up || b == Button::down)
+        {
+            int v = r.pulses + (b == Button::up ? 1 : -1);
+            v = v < 0 ? 0 : (v > steps ? steps : v);
+            E().setPulses(channel, static_cast<uint8_t>(v));
+            snprintf(buf, sizeof(buf), "Channel %d: %d of %d pulses", channel + 1, v, steps);
+        }
+        else
+        {
+            const int v = (r.rotation + (b == Button::right ? 1 : steps - 1)) % steps;
+            E().setRotation(channel, static_cast<uint8_t>(v));
+            snprintf(buf, sizeof(buf), "Channel %d: rotated %d", channel + 1, v);
+        }
+        say(buf);
+        return true;
+    }
+    if (held[static_cast<int>(Button::c)] && cArmed)
+    {
+        if (!repeat)
+            compass(b);
+        cUsed = true;
+        return true;
+    }
+    return false;
+}
+
+int Ui::launchRemaining() const
+{
+    const int span = launchToMicroSteps(E().getLaunch());
+    const int pos = static_cast<int>(P().launchPosition() % span);
+    return (span - pos) % span;
+}
+
+bool Ui::anythingPending() const
+{
+    if (queuedProg || E().hasPendingGlobalKey())
+        return true;
+    for (int ch = 0; ch < kChannels; ch++)
+        if (E().hasPendingChange(ch))
+            return true;
+    return false;
+}
+
 // Up or down a list of rows, round the ends, past the ones hidden.
 void Ui::moveRow(int& r, const Row* rows, int count, int d)
 {
@@ -1406,6 +1544,8 @@ void Ui::act(Button b, bool repeat)
             return;
         }
     }
+    if (shortcutDir(b, repeat))
+        return;
     if (performDir(b, repeat))
         return;
     if (page == 5)
@@ -1531,23 +1671,19 @@ void Ui::act(Button b, bool repeat)
                 say("Back to the preset");
                 break;
             }
-            E().setMuted(channel, !E().getExpression(channel).muted);
-            break;
-        case Button::c:
-            if (E().isProgressing())
-            {
-                E().stopProgression();
-                say("Progression off");
-            }
+            if (editing)
+                E().setMuted(channel, !E().getExpression(channel).muted);
             else
             {
-                const Progression& p = progAt(progIndex);
-                if (P().isPlaying())
-                    E().queueProgression(&p);
-                else
-                    E().startProgression(p);
-                say(isOneShot(progIndex) ? std::string("Key change: ") + p.name + ", then it stays"
-                                         : std::string("Progression: ") + p.name);
+                bArmed = true; // mutes on release, unless the D-pad edits the rhythm
+                bUsed = false;
+            }
+            break;
+        case Button::c:
+            if (!editing)
+            {
+                cArmed = true; // progression on / off on release, unless a key change
+                cUsed = false;
             }
             break;
         case Button::y:
@@ -1964,8 +2100,30 @@ void Ui::drawHeader(Canvas& c)
         c.rect(868, by, 200, bs, kAccent, 12, 46);
         label(c, 968, cy, "^A  >B  vC  <D   A: home", kAccent, 15, Weight::bold, Align::center);
     }
+    else if (held[static_cast<int>(Button::b)] && bArmed)
+    {
+        c.rect(868, by, 200, bs, kAccent, 12, 46);
+        label(c, 968, cy, "^v pulses   <> rotate", kAccent, 15, Weight::bold, Align::center);
+    }
+    else if (held[static_cast<int>(Button::c)] && cArmed)
+    {
+        c.rect(868, by, 200, bs, kAccent, 12, 46);
+        label(c, 968, cy, "^IV  >V  vbVII  <vi", kAccent, 15, Weight::bold, Align::center);
+    }
     else if (E().getPulseBoost() > 0 || E().isFrozen() || heating)
         drawPerform(c, 868, by, 200, bs);
+    else if (playing && anythingPending())
+    {
+        // What's waiting lands at the launch point: how far off it is.
+        const int beats = (launchRemaining() + kMicroStepsPerBar / 4 - 1) / (kMicroStepsPerBar / 4);
+        char when[32];
+        if (beats <= 0)
+            snprintf(when, sizeof(when), "lands now");
+        else
+            snprintf(when, sizeof(when), "lands in %d beat%s", beats, beats == 1 ? "" : "s");
+        c.rect(868, by, 200, bs, kAccent, 12, 30);
+        label(c, 968, cy, when, kAccent, 17, Weight::bold, Align::center);
+    }
     else
     {
         const int beat = playing ? static_cast<int>(E().getBarMicroStep() / (kMicroStepsPerStep * 4)) : -1;
@@ -2690,7 +2848,7 @@ void Ui::drawFooter(Canvas& c)
 
     // The buttons, as keycaps.
     static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"L2  R2", "page"},
-                                           {"B", "mute"},       {"C", "progression"},    {"X  Y  Z", "fill freeze heat"},
+                                           {"B", "mute, rhythm"}, {"C", "prog, key"}, {"X Y Z", "fill freeze heat"},
                                            {"Start", "play"}};
     static const char* const laneHints[][2] = {{"A + Pad", "edit"}, {"A + B", "clear step"}, {"L1  R1", "channel"},
                                                {"L2  R2", "page"},  {"B", "mute"},        {"Start", "play"}};

@@ -126,8 +126,11 @@ taken as) at the bottom of the screen, for checking the mapping.
 |---|---|---|
 | D-pad | arrows | move between settings; left/right swaps the channel and global columns (Mods: moves between A-D) |
 | A held + D-pad | Z + arrows | change the setting: left/right by 1, up/down by more |
-| B | X | mute the channel |
-| C | C | progression on/off (the Prog row's), at the launch point |
+| B | X | mute the channel (on letting go) |
+| B held + up / down | X + arrows | the channel's pulses, one more / fewer |
+| B held + left / right | X + arrows | rotate the channel's rhythm |
+| C | C | progression on/off (the Prog row's), at the launch point (on letting go) |
+| C held + D-pad | C + arrows | a key change to a neighbour: up the IV (gospel), right the V (Lydian), down the bVII, left the vi (drift); lands two or three bars after the launch point and stays |
 | X held | A | **Fill**: more pulses on every channel; up / down for how many (+1 to +16) |
 | Y held | S | **Freeze**: everything holds, notes ringing (at the level they were playing); left / right slides them toward the next notes; let go to carry on (while playing) |
 | Z held | D | **Heat**: builds over 4 bars: every channel louder, shorter (gate), wider (range) and busier (pulses); let go and it's back as it was |
@@ -198,6 +201,11 @@ playing into it. Scenes A-D are snapshots of all 8 channels and the key;
 launching one lands at the launch point, and what was playing before is
 **Home** (A on it goes back; A + B keeps what's playing as home). A slot
 saves with its scenes, and loading it brings them.
+
+While something waits for the launch point (an edit to a rhythm or the key,
+a key change, a scene or set), the header counts the beats to it. **Launch**
+(Settings) sets how often that comes: Bar or 2 bars for quick shifts, 4 bars
+for slow ones.
 
 Edits are heard straight away (rhythm and key changes at the launch point,
 as on the Tracker with Shift held).
