@@ -2254,11 +2254,19 @@ void Ui::drawChannels(Canvas& c)
         const int cy = top + kChannelLine / 2;
         const Expression x = E().getExpression(ch);
         Rhythm r = E().getActiveRhythm(ch);
+        // A rhythm change waiting for the launch point (B + the D-pad, the
+        // Steps, Pulses or Rotate rows): shown beside what's playing.
+        Rhythm next = E().getRhythm(ch);
+        const bool preview = P().isPlaying() && E().hasPendingChange(ch) &&
+                             (next.steps != r.steps || next.pulses != r.pulses || next.rotation != r.rotation ||
+                              next.forceOn != r.forceOn || next.forceOff != r.forceOff);
         // Fill held: the extra pulses it's playing.
         if (E().getPulseBoost() > 0)
         {
             const int p = r.pulses + E().getPulseBoost();
             r.pulses = static_cast<uint8_t>(p > r.steps ? r.steps : p);
+            const int q = next.pulses + E().getPulseBoost();
+            next.pulses = static_cast<uint8_t>(q > next.steps ? next.steps : q);
         }
         const bool here = ch == channel;
         if (here)
@@ -2278,26 +2286,52 @@ void Ui::drawChannels(Canvas& c)
         fit(c, buf, kStripX - 72 - 20, kBody);
         label(c, 72, cy, buf, ink, kBody, here ? Weight::bold : Weight::regular);
 
-        // The rhythm: pulses lit, the step playing marked.
-        const int steps = r.steps ? r.steps : 1;
+        // The rhythm: pulses lit, the step playing marked. With a change
+        // waiting: pulses staying solid, ones going faded, ones coming as
+        // outlines (a new step count: the new pattern, all outlines).
+        const bool newSteps = preview && next.steps != r.steps;
+        const Rhythm& shown = newSteps ? next : r;
+        const int steps = shown.steps ? shown.steps : 1;
         int w = kStripW / steps;
         if (w > 44)
             w = 44;
         const int gap = w > 16 ? 6 : 3;
-        const int cur = P().isPlaying() ? E().getCurrentStep(ch) : -1;
+        const int cur = P().isPlaying() && !newSteps ? E().getCurrentStep(ch) : -1;
+        const uint32_t lit = x.enabled ? (x.muted ? kMuted : kPulse) : kDim;
         for (int i = 0; i < steps; i++)
         {
-            const bool pulse = stepIsPulse(r, static_cast<uint8_t>(i));
-            uint32_t col = pulse ? (x.enabled ? (x.muted ? kMuted : kPulse) : kDim) : kStep;
+            const bool now = !newSteps && stepIsPulse(r, static_cast<uint8_t>(i));
+            const bool then = preview ? stepIsPulse(next, static_cast<uint8_t>(i)) : now;
+            const int px = kStripX + i * w, pw = w - gap, rad = pw < 12 ? pw / 2 : 6;
             if (i == cur && x.enabled)
-                col = pulse ? kHead : kStepHead;
-            const int pw = w - gap;
-            c.rect(kStripX + i * w, cy - 12, pw, 24, col, pw < 12 ? pw / 2 : 6);
+                c.rect(px, cy - 12, pw, 24, now ? kHead : kStepHead, rad);
+            else if (now && then)
+                c.rect(px, cy - 12, pw, 24, lit, rad);
+            else if (now) // going
+            {
+                c.rect(px, cy - 12, pw, 24, kStep, rad);
+                c.rect(px, cy - 12, pw, 24, lit, rad, 70);
+            }
+            else
+                c.rect(px, cy - 12, pw, 24, kStep, rad);
+            if (then && !now) // coming
+            {
+                c.rect(px, cy - 12, pw, 24, lit, rad);
+                c.rect(px + 3, cy - 9, pw - 6, 18, i == cur ? kStepHead : kStep, rad > 3 ? rad - 3 : 1);
+            }
         }
 
         uint8_t notes[kMaxVoices];
         const uint8_t n = E().getLastNotes(ch, notes);
-        if (n && x.enabled)
+        if (preview)
+        {
+            // What's coming, in amber, where the note usually is.
+            snprintf(buf, sizeof(buf), "> %d/%d", next.pulses, next.steps);
+            if (next.rotation != r.rotation)
+                snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), " r%d", next.rotation);
+            label(c, kStripX + kStripW + 16, cy, buf, kPulse, kRowText, Weight::bold);
+        }
+        else if (n && x.enabled)
         {
             noteName(notes[0], buf, sizeof(buf));
             if (n > 1)
