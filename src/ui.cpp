@@ -2908,9 +2908,46 @@ void Ui::drawSets(Canvas& c)
         label(c, x + 18, y + th - 24, sub, subInk, 16, Weight::bold);
     };
 
+    // What A and A + B do to the tile picked, as keycaps, in its card's
+    // header (the other card says what it is).
+    auto keys = [&](int x, int cy, const char* a, const char* ab) {
+        const char* const caps[2] = {"A", "A + B"};
+        const char* const what[2] = {a, ab};
+        for (int i = 0; i < 2; i++)
+        {
+            const int kw = c.textWidth(caps[i], 15, Weight::bold) + 16;
+            c.rect(x, cy - 12, kw, 24, kFaint, 7);
+            label(c, x + kw / 2, cy, caps[i], kText, 15, Weight::bold, Align::center);
+            x += kw + 8;
+            x += label(c, x, cy, what[i], kSoft, 15) + 18;
+        }
+    };
+    const bool inSlots = setsCol < 4;
+    char doA[40], doAB[48];
+    if (inSlots)
+    {
+        const int slot = setsRow * 4 + setsCol + 1;
+        snprintf(doA, sizeof(doA), "load set %d", slot);
+        snprintf(doAB, sizeof(doAB), "save into set %d", slot);
+    }
+    else if (setsRow == 0)
+    {
+        copyText(doA, sizeof(doA), "back home");
+        copyText(doAB, sizeof(doAB), "keep this as home");
+    }
+    else
+    {
+        const char s = static_cast<char>('A' + (setsRow - 1) * 2 + (setsCol - 4));
+        snprintf(doA, sizeof(doA), "launch %c", s);
+        snprintf(doAB, sizeof(doAB), "save as %c", s);
+    }
+
     c.rect(kMargin, kPanelY, slW, h, kCard, 16);
     label(c, kMargin + 20, kPanelY + 28, "Set slots", kText, 22, Weight::bold);
-    label(c, kMargin + 140, kPanelY + 28, "the Tracker's set1-set8, each with its scenes", kDim, 15);
+    if (inSlots)
+        keys(kMargin + 140, kPanelY + 28, doA, doAB);
+    else
+        label(c, kMargin + 140, kPanelY + 28, "the Tracker's set1-set8, each with its scenes", kDim, 15);
     const int cur = library::currentSlot();
     const int tw = (slW - 40 - 3 * gap) / 4, th = (h - 64 - 20 - gap) / 2;
     for (int i = 0; i < library::kSlots; i++)
@@ -2928,7 +2965,10 @@ void Ui::drawSets(Canvas& c)
 
     c.rect(scX, kPanelY, scW, h, kCard, 16);
     label(c, scX + 20, kPanelY + 28, "Scenes", kText, 22, Weight::bold);
-    label(c, scX + 116, kPanelY + 28, "land at the launch point", kDim, 15);
+    if (!inSlots)
+        keys(scX + 112, kPanelY + 28, doA, doAB);
+    else
+        label(c, scX + 116, kPanelY + 28, "land at the launch point", kDim, 15);
     const int playing = library::activeScene();
     const int sw = (scW - 40 - gap) / 2, homeH = 96, sh = (h - 64 - 20 - homeH - 2 * gap) / 2;
     tile(scX + 20, kPanelY + 56, scW - 40, homeH, setsCol >= 4 && setsRow == 0, playing < 0 ? kAccent : kStep,
