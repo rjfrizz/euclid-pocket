@@ -48,4 +48,11 @@ int activeScene(); // -1: home
 // After a set file is loaded some other way (the Set row): it's the new
 // home, its scenes stay, and it's no slot's.
 void setLoaded();
+
+// A set image into the engine, all of it waiting for the launch point (while
+// playing). The Pocket edits with the engine's immediate edits on, so a set
+// loaded through them would change each channel's sound (chord, velocity,
+// gate...) at once and only its rhythm and key at the launch point; this
+// turns them off for the load, as the Tracker has them unless Shift is held.
+bool loadSet(const uint8_t* image, size_t length, uint8_t* slot = nullptr);
 } // namespace library

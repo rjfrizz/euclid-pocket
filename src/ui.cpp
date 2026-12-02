@@ -1032,7 +1032,7 @@ void Ui::loadSet(int index)
     const fs::path path = fs::path(dir) / "sets" / sets[index];
     std::ifstream f(path, std::ios::binary);
     std::vector<uint8_t> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    if (!deserializeSet(E(), buf.data(), buf.size()))
+    if (!library::loadSet(buf.data(), buf.size()))
     {
         say("Can't read " + sets[index]);
         return;

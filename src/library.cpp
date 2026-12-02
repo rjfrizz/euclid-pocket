@@ -104,7 +104,7 @@ bool writeScenes(const std::string& path)
 bool readSet(const std::string& path, uint8_t* slot)
 {
     std::vector<uint8_t> b;
-    return readFile(path, b) && b.size() <= kSetFileSize && deserializeSet(E(), b.data(), b.size(), slot);
+    return readFile(path, b) && b.size() <= kSetFileSize && loadSet(b.data(), b.size(), slot);
 }
 
 // A scene or home is the music: how things launch, freeze and layer stay.
@@ -113,7 +113,7 @@ bool loadImage(const uint8_t* image, size_t length)
     const Launch launch = E().getLaunch();
     const FreezeLength freeze = E().getFreezeLength();
     const bool layer = E().getLayer();
-    const bool ok = deserializeSet(E(), image, length);
+    const bool ok = loadSet(image, length);
     E().setLaunch(launch);
     E().setFreezeLength(freeze);
     E().setLayer(layer);
@@ -122,6 +122,14 @@ bool loadImage(const uint8_t* image, size_t length)
 
 std::string current(const char* ext) { return (fs::path(dir) / (std::string("current") + ext)).string(); }
 } // namespace
+
+bool loadSet(const uint8_t* image, size_t length, uint8_t* slot)
+{
+    E().setImmediate(false);
+    const bool ok = deserializeSet(E(), image, length, slot);
+    E().setImmediate(true);
+    return ok;
+}
 
 void init(const std::string& setsDir)
 {
