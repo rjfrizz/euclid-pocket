@@ -76,6 +76,9 @@ using Row = Ui::Row;
             fmt, lo, hi, coarse                                                                    \
     }
 
+const char* const kRoleNames[5] = {"None", "Bed", "Bass", "Melody", "Drums"};
+const char* const kScopeNames[6] = {"All", "Bed", "Bass", "Melody", "Drums", "Bed + Melody"};
+
 void fmtInt(Ui&, int v, char* o, size_t n) { snprintf(o, n, "%d", v); }
 void fmtSigned(Ui&, int v, char* o, size_t n) { snprintf(o, n, "%+d", v); }
 void fmtPercent(Ui&, int v, char* o, size_t n) { snprintf(o, n, "%d%%", v); }
@@ -86,6 +89,10 @@ const Row kChannelRows[] = {
     // A name from the engine's list (the Tracker's too, saved in the set),
     // or none: the channel shows its sound's name (or a name typed on the
     // Tracker, until one's picked here).
+    // What the channel is for; A + B on this row sets it up as that.
+    {"Role", [](Ui& u) { return static_cast<int>(u.role(u.selectedChannel())); },
+     [](Ui& u, int v) { u.role(u.selectedChannel()) = static_cast<uint8_t>(v); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, kRoleNames[v < 0 || v > 4 ? 0 : v]); }, 0, 4, 1},
     {"Name", [](Ui& u) { return static_cast<int>(E().getName(u.selectedChannel())); },
      [](Ui& u, int v) { E().setName(u.selectedChannel(), static_cast<uint8_t>(v)); },
      [](Ui& u, int v, char* o, size_t n) {
@@ -745,7 +752,7 @@ constexpr int kChannelsY = 88;
 constexpr int kChannelLine = 42;
 constexpr int kPanelY = kChannelsY + 8 * kChannelLine + 12;
 constexpr int kPanelPad = 8;
-constexpr int kPanelLine = 29;
+constexpr int kPanelLine = 28;
 constexpr int kLeftX = kMargin;
 constexpr int kLeftW = 716;
 constexpr int kRightX = kLeftX + kLeftW + 12;
@@ -813,6 +820,8 @@ struct Config
     int voicing = -1, pitchLanes = -1, held = -1; // the harmony settings
     int fill = -1;
     std::string project;
+    int roles[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int scope = -1;
     Config()
     {
         for (int& p : parts)
@@ -897,6 +906,11 @@ Config readConfig(const fs::path& path)
             c.midi = restOf(l);
         else if (k == "harmony")
             l >> c.voicing >> c.pitchLanes >> c.held;
+        else if (k == "roles")
+            for (int& r : c.roles)
+                l >> r;
+        else if (k == "scope")
+            l >> c.scope;
         else if (k == "clock")
             l >> c.clock;
         else if (k == "perform")
@@ -935,6 +949,10 @@ void writeConfig(Ui& u, std::ostream& c)
         c << "mix " << s << " " << m.volume << " " << m.pan << " " << m.cutoff << " " << m.resonance << " " << m.reverb
           << " " << m.delay << " " << m.out << "\n";
     }
+    c << "roles";
+    for (int ch = 0; ch < kChannels; ch++)
+        c << " " << static_cast<int>(u.role(ch));
+    c << "\n";
     // Kept here as well as in the set: the Tracker's working-state and slot
     // files leave the progression's settings out.
     c << "harmony " << static_cast<int>(E().getProgressionVoicing()) << " " << (E().getProgressionMutesLanes() ? 1 : 0)
@@ -958,6 +976,9 @@ void applyHarmony(const Config& c)
 void applyConfig(Ui& u, const Config& c)
 {
     applyHarmony(c);
+    for (int ch = 0; ch < kChannels; ch++)
+        if (c.roles[ch] >= 0 && c.roles[ch] <= 4)
+            u.role(ch) = static_cast<uint8_t>(c.roles[ch]);
     if (c.tempo > 0)
         P().setTempo(c.tempo);
     if (c.prog >= 0 && c.prog < progCount())
@@ -1125,7 +1146,7 @@ void Ui::loadFont(int index)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
 //   midi NAME            clock 0|1            perform FILL          project NAME
-//   harmony VOICING PITCHLANES HELDNOTES
+//   harmony VOICING PITCHLANES HELDNOTES      roles R1..R8 (0-4)      scope S (0-5)
 void Ui::saveState()
 {
     {
@@ -1135,6 +1156,7 @@ void Ui::saveState()
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
         c << "perform " << fillAmount << "\n";
         c << "project " << project << "\n";
+        c << "scope " << sceneScope << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's
 }
@@ -1156,6 +1178,8 @@ void Ui::loadState()
     if (cfg.fill >= 1 && cfg.fill <= 16)
         fillAmount = cfg.fill;
     project = cfg.project;
+    if (cfg.scope >= 0 && cfg.scope < 6)
+        sceneScope = cfg.scope;
 
     loadDemoDefaults(E());
     // As on the Tracker: pitch lanes rest while a progression plays (a set
@@ -1284,10 +1308,170 @@ void Ui::scene(int s, bool save)
         library::saveScene(s);
         say(std::string("Scene ") + letter + " saved");
     }
-    else if (library::recallScene(s))
-        say(std::string("Scene ") + letter + (P().isPlaying() ? " at the launch point" : ""));
+    else if (sceneScope != 0 && scopeMask() == 0)
+        say(std::string("No channel is ") + kScopeNames[sceneScope] + ": give channels a Role (Settings)");
+    else if (library::recallSceneFor(s, scopeMask()))
+        say(std::string("Scene ") + letter + (sceneScope ? std::string(" for ") + kScopeNames[sceneScope] : "") +
+            (P().isPlaying() ? " at the launch point" : ""));
     else
         say(std::string("Scene ") + letter + " is empty: A + B on it saves what's playing");
+}
+
+uint8_t Ui::scopeMask() const
+{
+    if (sceneScope == 0)
+        return 0xFF;
+    uint8_t m = 0;
+    for (int ch = 0; ch < kChannels; ch++)
+        if (sceneScope == 5 ? (roles[ch] == 1 || roles[ch] == 3) : roles[ch] == sceneScope)
+            m = static_cast<uint8_t>(m | (1 << ch));
+    return m;
+}
+
+// Select + B: the scope's channels muted, or unmuted if they all are, at the
+// launch point. With Bed + Melody: Drop (the groove alone) and back.
+void Ui::muteScope()
+{
+    const uint8_t m = scopeMask();
+    if (m == 0)
+    {
+        say(std::string("No channel is ") + kScopeNames[sceneScope] + ": give channels a Role (Settings)");
+        return;
+    }
+    bool allMuted = true;
+    for (int ch = 0; ch < kChannels; ch++)
+        if ((m >> ch) & 1 && !E().getLiveExpression(ch).muted)
+            allMuted = false;
+    for (int ch = 0; ch < kChannels; ch++)
+        if ((m >> ch) & 1)
+            E().setMutedAtLaunch(ch, !allMuted);
+    say(std::string(kScopeNames[sceneScope]) + (allMuted ? " back in" : " out") +
+        (P().isPlaying() ? " at the launch point" : ""));
+}
+
+// A + B on the Role row: the channel set up for its role (its rhythm at the
+// launch point). Its sound changes too, if no other channel plays its part.
+void Ui::setUpRole(int ch)
+{
+    const int r = roles[ch];
+    if (r == 0)
+    {
+        say("Pick a role first (Bed, Bass, Melody, Drums), then A + B");
+        return;
+    }
+    Expression x = E().getExpression(ch);
+    Rhythm rh = E().getRhythm(ch);
+    const Key key = E().getGlobalKey();
+    const char* sound = nullptr;
+    x.enabled = true;
+    x.chordChance = 100;
+    x.chordSpread = 0;
+    x.voiceLead = false;
+    x.transpose = 0;
+    x.probability = 100;
+    for (Mod& m : x.mod)
+        m = Mod();
+    rh.rotation = 0;
+    rh.forceOn = rh.forceOff = 0;
+    switch (r)
+    {
+        case 1: // bed: slow, held, voice-led chords
+            rh.mode = NoteMode::walk;
+            rh.division = Division::d1_4;
+            rh.steps = 8;
+            rh.pulses = 2;
+            x.chord = ChordType::seventh;
+            x.voiceLead = true;
+            x.chordSpread = 1;
+            x.gate = kGateLegato;
+            x.octave = 4;
+            x.range = 1;
+            x.velocity = 80;
+            sound = "Warm Pad";
+            break;
+        case 2: // bass: roots and fifths, low, an eighth-note groove
+        {
+            rh.mode = NoteMode::seq;
+            rh.division = Division::d1_8;
+            rh.steps = 16;
+            rh.pulses = 5;
+            const uint8_t root = static_cast<uint8_t>(36 + key.root);
+            const uint8_t notes[4] = {root, root, static_cast<uint8_t>(root + 7), root};
+            E().setRhythm(ch, rh);
+            E().setNotes(ch, notes, 4);
+            rh = E().getRhythm(ch);
+            x.chord = ChordType::single;
+            x.gate = 60;
+            x.velocity = 100;
+            sound = "Saw Bass";
+            break;
+        }
+        case 3: // melody: a walking line up high, accented, not every note
+        {
+            rh.mode = NoteMode::walk;
+            rh.division = Division::d1_16;
+            rh.steps = 16;
+            rh.pulses = 7;
+            x.chord = ChordType::single;
+            x.gate = 50;
+            x.octave = 5;
+            x.range = 2;
+            x.velocity = 95;
+            x.probability = 85;
+            Mod& accent = x.mod[0];
+            accent.dest = ModDest::velocity;
+            accent.shape = ModShape::euclidAccent;
+            accent.amount = 35;
+            accent.steps = 16;
+            accent.pulses = 4;
+            sound = "E-Piano";
+            break;
+        }
+        default: // drums: a fixed-pitch drum, four on the floor to start
+        {
+            rh.mode = NoteMode::seq;
+            rh.division = Division::d1_16;
+            rh.steps = 16;
+            rh.pulses = 4;
+            const uint8_t notes[1] = {60};
+            E().setRhythm(ch, rh);
+            E().setNotes(ch, notes, 1);
+            rh = E().getRhythm(ch);
+            x.chord = ChordType::single;
+            x.gate = 20;
+            x.velocity = 110;
+            const char* name = E().getNameShown(ch);
+            static const char* const drums[] = {"Kick", "Snare", "Clap", "Closed Hat", "Open Hat", "Tom", "Rim"};
+            sound = "Kick";
+            for (const char* d : drums)
+                if (name && (strstr(d, name) || strstr(name, d)))
+                    sound = d;
+            if (name && strcmp(name, "Hat") == 0)
+                sound = "Closed Hat";
+            break;
+        }
+    }
+    E().setRhythm(ch, rh);
+    E().setExpression(ch, x);
+
+    // Its sound, if its part is its own.
+    const int part = x.midiChannel - 1;
+    bool shared = false;
+    for (int other = 0; other < kChannels; other++)
+        if (other != ch && E().getExpression(other).enabled && E().getExpression(other).midiChannel == x.midiChannel &&
+            E().getExpression(other).output != ChannelOutput::sampler)
+            shared = true;
+    const int preset = sound ? synth::presetByName(sound) : -1;
+    const bool setSound = x.output != ChannelOutput::sampler && !shared && preset >= 0;
+    if (setSound)
+    {
+        P().lock();
+        P().sound().setPartPreset(part, P().sound().firstSynth() + preset);
+        P().unlock();
+    }
+    say(std::string("Channel ") + std::to_string(ch + 1) + " set up as " + kRoleNames[r] +
+        (setSound ? std::string(" (") + sound + ")" : shared ? " (its part is shared: sound kept)" : "") +
+        (P().isPlaying() ? ", the rhythm at the launch point" : ""));
 }
 
 void Ui::home(bool keep)
@@ -1642,6 +1826,17 @@ void Ui::act(Button b, bool repeat)
             home(false);
             return;
         }
+        if (b == Button::l1 || b == Button::r1)
+        {
+            sceneScope = (sceneScope + (b == Button::r1 ? 1 : 5)) % 6;
+            say(std::string("Scenes and Select + B now for: ") + kScopeNames[sceneScope]);
+            return;
+        }
+        if (b == Button::b)
+        {
+            muteScope();
+            return;
+        }
     }
     if (shortcutDir(b, repeat))
         return;
@@ -1762,6 +1957,11 @@ void Ui::act(Button b, bool repeat)
             snapModRow();
             break;
         case Button::b:
+            if (page == 0 && editing && column == 0 && std::string(rowAt(0, row[0]).label) == "Role")
+            {
+                setUpRole(channel);
+                break;
+            }
             if (page == 4 && editing)
             {
                 P().lock();
@@ -2289,9 +2489,11 @@ void Ui::drawHeader(Canvas& c)
     // bar, and the level.
     if (held[static_cast<int>(Button::select)])
     {
-        // Select held: the scenes it reaches with the D-pad.
-        c.rect(868, by, 200, bs, kAccent, 12, 46);
-        label(c, 968, cy, "^A  >B  vC  <D   A: home", kAccent, 15, Weight::bold, Align::center);
+        // Select held: the scenes it reaches with the D-pad, and for whom.
+        char sel[80];
+        snprintf(sel, sizeof(sel), "^A >B vC <D  A home  B mute   for %s (L1 R1)", kScopeNames[sceneScope]);
+        c.rect(868, by, kWidth - kMargin - 10 - 868, bs, kAccent, 12, 46);
+        label(c, 868 + (kWidth - kMargin - 10 - 868) / 2, cy, sel, kAccent, 14, Weight::bold, Align::center);
     }
     else if (held[static_cast<int>(Button::b)] && bArmed)
     {
@@ -3063,7 +3265,11 @@ void Ui::drawSets(Canvas& c)
     if (!inSlots)
         keys(scX + 112, kPanelY + 28, doA, doAB);
     else
-        label(c, scX + 116, kPanelY + 28, "land at the launch point", kDim, 15);
+    {
+        char sub[48];
+        snprintf(sub, sizeof(sub), "for %s (Select + L1 / R1)", kScopeNames[sceneScope]);
+        label(c, scX + 116, kPanelY + 28, sub, kDim, 15);
+    }
     const int playing = library::activeScene();
     const int sw = (scW - 40 - gap) / 2, homeH = 96, sh = (h - 64 - 20 - homeH - 2 * gap) / 2;
     tile(scX + 20, kPanelY + 56, scW - 40, homeH, setsCol >= 4 && setsRow == 0, playing < 0 ? kAccent : kStep,

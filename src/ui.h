@@ -193,6 +193,15 @@ class Ui
     void setsAction(bool save);
     void drawSets(Canvas& c);
 
+    // Roles: what each channel is for (0 none, 1 bed, 2 bass, 3 melody, 4
+    // drums). Scenes, group mutes (Select + B) and Drop act on a scope of
+    // them (Select + L1 / R1): 0 all, 1-4 a role, 5 bed and melody.
+    uint8_t roles[8] = {};
+    int sceneScope = 0;
+    uint8_t scopeMask() const;
+    void setUpRole(int ch);
+    void muteScope();
+
     std::vector<std::string> projects; // projects/ folders with a project in them
     std::string project;               // the one open ("" none)
     void scanProjects();
@@ -258,6 +267,7 @@ class Ui
     // the one open), open, or start a new, empty one.
     const std::vector<std::string>& projectList() const { return projects; }
     const std::string& projectName() const { return project; }
+    uint8_t& role(int ch) { return roles[ch & 7]; }
     void saveProject(bool asNew);
     void openProject(const std::string& name);
     void newProject();

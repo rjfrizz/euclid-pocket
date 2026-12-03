@@ -331,6 +331,50 @@ bool recallScene(int s)
     return true;
 }
 
+bool recallSceneFor(int s, uint8_t mask)
+{
+    if (mask == 0xFF)
+        return recallScene(s);
+    if (s < 0 || s >= kScenes || sceneLength[s] == 0 || mask == 0)
+        return false;
+    if (playing < 0)
+    {
+        homeLength = static_cast<uint16_t>(
+            serializeSet(E(), static_cast<uint8_t>(slotOfState), homeImage, sizeof(homeImage), true));
+        if (!homeLength)
+            return false;
+    }
+    // The scene, unpacked into a copy of the engine that plays nothing,
+    // then those channels copied across, waiting for the launch point.
+    static Engine* scratch = nullptr;
+    if (!scratch)
+    {
+        scratch = new Engine();
+        scratch->init(Output());
+    }
+    if (!deserializeSet(*scratch, sceneImage[s], sceneLength[s]))
+        return false;
+    E().setImmediate(false);
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        if (!((mask >> ch) & 1))
+            continue;
+        E().setRhythm(ch, scratch->getRhythm(ch));
+        Expression x = scratch->getExpression(ch);
+        x.muted = E().getExpression(ch).muted;
+        E().setExpression(ch, x);
+        E().setName(ch, scratch->getName(ch));
+        const char* text = scratch->getTextName(ch);
+        if (text && text[0])
+            E().setTextName(ch, text);
+        E().setMutedAtLaunch(ch, scratch->getExpression(ch).muted);
+    }
+    E().commitAll();
+    E().setImmediate(true);
+    playing = s;
+    return true;
+}
+
 bool hasScene(int s) { return s >= 0 && s < kScenes && sceneLength[s] > 0; }
 
 bool returnHome()

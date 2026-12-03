@@ -40,6 +40,10 @@ bool editedSinceSlot(); // changed since that save or load
 
 bool saveScene(int scene, bool withProgression = false); // 0-3
 bool recallScene(int scene); // false if it's empty
+// A scene for some channels only (bit per channel; the rest play on as
+// they are): their part of it lands at the launch point. Home still brings
+// all of them back.
+bool recallSceneFor(int scene, uint8_t channels);
 bool hasScene(int scene);
 bool returnHome(); // false if no scene was playing
 bool keepAsHome(); // what's playing becomes home

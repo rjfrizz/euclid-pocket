@@ -141,8 +141,26 @@ taken as) at the bottom of the screen, for checking the mapping.
 | L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets |
 | Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
 | Select + A | Tab + Z | back home from a scene |
+| Select + L1 / R1 | Tab + Q / E | the scope scenes and Select + B act on: All, Bed, Bass, Melody, Drums, Bed + Melody |
+| Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone) |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
+
+**Role** (a channel's settings, under On): what the channel is for: Bed,
+Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it
+(its rhythm at the launch point; its sound too, if its part is its own):
+- **Bed**: slow (1/4), two pulses in 8, 7th chords voice-led, held legato,
+  octave 4, Warm Pad.
+- **Bass**: roots and fifths in SEQ, 1/8, five pulses in 16, Saw Bass.
+- **Melody**: a walking line, 1/16, seven pulses in 16, octave 5 over two,
+  85% chance, an accent modulator on velocity, E-Piano.
+- **Drums**: one fixed-pitch drum (by its Name: Kick, Snare, Hat...), four
+  pulses in 16.
+
+Roles are saved with the set, slots and projects. Scenes then work per role:
+Select + L1 / R1 picks the scope, and Select + D-pad launches a scene for
+just those channels (a new melody over the same bed, or new harmony under
+the same melody); Home brings everything back.
 
 **Voice lead** (a channel's settings, under Spread): each chord is voiced
 nearest the one before. The bass (the chord's lowest note) stays where the
