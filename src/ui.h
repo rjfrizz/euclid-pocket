@@ -200,8 +200,9 @@ class Ui
     void drawSets(Canvas& c);
 
     // Roles: what each channel is for (0 none, 1 bed, 2 bass, 3 melody, 4
-    // drums). Scenes, group mutes (Select + B) and Drop act on a scope of
-    // them (Select + L1 / R1): 0 all, 1-4 a role, 5 bed and melody.
+    // drums). While Select is held, Select + L1 / R1 picks a scope that
+    // Select + D-pad scenes and Select + B mutes act on: 0 all, 1-4 a role,
+    // 5 bed and melody. Letting go of Select puts it back to all.
     uint8_t roles[8] = {};
     int sceneScope = 0;
     uint8_t scopeMask() const;

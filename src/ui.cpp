@@ -1147,7 +1147,7 @@ void Ui::loadFont(int index)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
 //   midi NAME            clock 0|1            perform FILL          project NAME
-//   harmony VOICING PITCHLANES HELDNOTES      roles R1..R8 (0-4)      scope S (0-5)
+//   harmony VOICING PITCHLANES HELDNOTES      roles R1..R8 (0-4)
 void Ui::saveState()
 {
     {
@@ -1157,7 +1157,6 @@ void Ui::saveState()
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
         c << "perform " << fillAmount << "\n";
         c << "project " << project << "\n";
-        c << "scope " << sceneScope << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's
 }
@@ -1179,8 +1178,6 @@ void Ui::loadState()
     if (cfg.fill >= 1 && cfg.fill <= 16)
         fillAmount = cfg.fill;
     project = cfg.project;
-    if (cfg.scope >= 0 && cfg.scope < 6)
-        sceneScope = cfg.scope;
 
     loadDemoDefaults(E());
     // As on the Tracker: pitch lanes rest while a progression plays (a set
@@ -1522,6 +1519,10 @@ void Ui::release(Button b)
     if (!held[i])
         return;
     held[i] = false;
+    // The scope lasts only while Select is held: let go, and scenes and
+    // mutes are for every channel again.
+    if (b == Button::select)
+        sceneScope = 0;
     if (b == Button::select && selectTapped)
     {
         selectTapped = false;
@@ -1848,7 +1849,7 @@ void Ui::act(Button b, bool repeat)
         if (b == Button::l1 || b == Button::r1)
         {
             sceneScope = (sceneScope + (b == Button::r1 ? 1 : 5)) % 6;
-            say(std::string("Scenes and Select + B now for: ") + kScopeNames[sceneScope]);
+            say(std::string("While Select is held, scenes and Select + B for: ") + kScopeNames[sceneScope]);
             return;
         }
         if (b == Button::b)
@@ -3296,7 +3297,8 @@ void Ui::drawSets(Canvas& c)
     else
     {
         char sub[48];
-        snprintf(sub, sizeof(sub), "for %s (Select + L1 / R1)", kScopeNames[sceneScope]);
+        snprintf(sub, sizeof(sub), sceneScope ? "for %s, while Select is held" : "land at the launch point",
+                 kScopeNames[sceneScope]);
         label(c, scX + 116, kPanelY + 28, sub, kDim, 15);
     }
     const int playing = library::activeScene();
@@ -3363,7 +3365,7 @@ void Ui::drawHelp(Canvas& c)
          6,
          {{"Select + pad", "scene ^A  >B  vC  <D"},
           {"Select + A", "back home"},
-          {"Select + L1 / R1", "scope: All, a role, Bed + Melody"},
+          {"Select + L1 / R1", "only a role, while Select is held"},
           {"Select + B", "mute the scope (Bed + Melody: Drop)"},
           {"Sets page", "8 set slots, scenes A-D, Home"},
           {"Settings", "Project, Save project"}}},

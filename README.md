@@ -141,7 +141,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets |
 | Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
 | Select + A | Tab + Z | back home from a scene |
-| Select + L1 / R1 | Tab + Q / E | the scope scenes and Select + B act on: All, Bed, Bass, Melody, Drums, Bed + Melody |
+| Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + D-pad and Select + B act on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
 | Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone) |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
@@ -159,7 +159,7 @@ Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it
   pulses in 16.
 
 Roles are saved with the set, slots and projects. Scenes then work per role:
-Select + L1 / R1 picks the scope, and Select + D-pad launches a scene for
+holding Select, L1 / R1 picks the scope and the D-pad launches a scene for
 just those channels (a new melody over the same bed, or new harmony under
 the same melody); Home brings everything back.
 
