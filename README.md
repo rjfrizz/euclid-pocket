@@ -188,6 +188,14 @@ Progression setting: **Off in prog** rests the channels' pitch lanes while a
 progression plays, so they don't fight its chords; **Play** keeps them.
 It's saved in the set (and starts as Off in prog).
 
+**Held notes** (Settings, right column): what happens to notes still
+sounding when the key changes (a progression's next chord, a key change
+landing). **Cut clashing** (the default) releases the ones that aren't in
+the new key, so common tones and pedal points ring on but a held E doesn't
+sour a move to Ab; **Keep** lets every note ring to its gate; **Cut all**
+releases them all. Not while Freeze holds them. Voicing, Pitch lanes and
+Held notes are kept with the set, the slots and projects.
+
 Below it are the lanes: Pitch (the Shift lane:
 semitones or scale steps added to the notes) and Mode, Division, Order,
 Chord, Sample and Pulses (each step sets that setting, or `-` for the

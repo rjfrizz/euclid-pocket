@@ -314,6 +314,15 @@ const Row kGlobalRows[] = {
     {"Pitch lanes", [](Ui&) { return E().getProgressionMutesLanes() ? 1 : 0; },
      [](Ui&, int v) { E().setProgressionMutesLanes(v != 0); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "Off in prog" : "Play"); }, 0, 1, 1},
+    // Notes still sounding when the key changes (a progression's chord, a
+    // key change landing): the engine releases the ones out of the new key
+    // (common tones and pedals ring on), all of them, or none.
+    {"Held notes", [](Ui&) { return static_cast<int>(E().getHeldNotes()); },
+     [](Ui&, int v) { E().setHeldNotes(static_cast<HeldNotes>(v)); },
+     [](Ui&, int v, char* o, size_t n) {
+         copyText(o, n, v == 1 ? "Keep" : (v == 2 ? "Cut all" : "Cut clashing"));
+     },
+     0, static_cast<int>(HeldNotes::count) - 1, 1},
     {"Launch", [](Ui&) { return static_cast<int>(E().getLaunch()); },
      [](Ui&, int v) { E().setLaunch(static_cast<Launch>(v)); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, launchName(static_cast<Launch>(v))); }, 0,
@@ -801,6 +810,7 @@ struct Config
     Sound::Fx fx;
     std::string midi;
     int clock = -1;
+    int voicing = -1, pitchLanes = -1, held = -1; // the harmony settings
     int fill = -1;
     std::string project;
     Config()
@@ -885,6 +895,8 @@ Config readConfig(const fs::path& path)
         }
         else if (k == "midi")
             c.midi = restOf(l);
+        else if (k == "harmony")
+            l >> c.voicing >> c.pitchLanes >> c.held;
         else if (k == "clock")
             l >> c.clock;
         else if (k == "perform")
@@ -923,14 +935,29 @@ void writeConfig(Ui& u, std::ostream& c)
         c << "mix " << s << " " << m.volume << " " << m.pan << " " << m.cutoff << " " << m.resonance << " " << m.reverb
           << " " << m.delay << " " << m.out << "\n";
     }
+    // Kept here as well as in the set: the Tracker's working-state and slot
+    // files leave the progression's settings out.
+    c << "harmony " << static_cast<int>(E().getProgressionVoicing()) << " " << (E().getProgressionMutesLanes() ? 1 : 0)
+      << " " << static_cast<int>(E().getHeldNotes()) << "\n";
     const Sound::Fx& f = snd.fx();
     c << "fx " << f.reverbSize << " " << f.reverbDamp << " " << f.reverbLevel << " " << f.delayTime << " "
       << f.delayFeedback << " " << f.delayPingPong << " " << f.delayLevel << " " << f.master << "\n";
 }
 
+void applyHarmony(const Config& c)
+{
+    if (c.voicing >= 0 && c.voicing < static_cast<int>(ProgVoicing::count))
+        E().setProgressionVoicing(static_cast<ProgVoicing>(c.voicing));
+    if (c.pitchLanes >= 0)
+        E().setProgressionMutesLanes(c.pitchLanes != 0);
+    if (c.held >= 0 && c.held < static_cast<int>(HeldNotes::count))
+        E().setHeldNotes(static_cast<HeldNotes>(c.held));
+}
+
 // The SoundFont first (the part presets are its), then the rest.
 void applyConfig(Ui& u, const Config& c)
 {
+    applyHarmony(c);
     if (c.tempo > 0)
         P().setTempo(c.tempo);
     if (c.prog >= 0 && c.prog < progCount())
@@ -1098,6 +1125,7 @@ void Ui::loadFont(int index)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
 //   midi NAME            clock 0|1            perform FILL          project NAME
+//   harmony VOICING PITCHLANES HELDNOTES
 void Ui::saveState()
 {
     {
@@ -1136,6 +1164,7 @@ void Ui::loadState()
     // The working state and its scenes; the first time, a set that's there.
     if (!library::boot() && !sets.empty())
         loadSet(0);
+    applyHarmony(cfg); // after the set, which would set them to its own
 }
 
 // A set slot: the set and its scenes (library), and the sounds and mix the
