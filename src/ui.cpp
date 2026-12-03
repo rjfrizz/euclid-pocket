@@ -1035,7 +1035,8 @@ void Ui::init(const std::string& dataDir)
     loadState();
     const int n = P().sound().sampleCount();
     messageUntil = 0;
-    say(!report.empty() ? report : "Files: " + dir + (n ? "  (" + std::to_string(n) + " samples)" : ""));
+    say(!report.empty() ? report
+                        : "Tap Select for help.  Files: " + dir + (n ? "  (" + std::to_string(n) + " samples)" : ""));
 }
 
 // samples/: every instrument loaded now, before the sound starts.
@@ -1498,6 +1499,18 @@ void Ui::press(Button b)
     lastButton = b;
     heldMs[i] = now;
     nextRepeat[i] = now + 350;
+    // Help open: any button closes it (and does nothing else).
+    if (helpOpen)
+    {
+        helpOpen = false;
+        selectTapped = false;
+        held[i] = b != Button::select ? false : held[i];
+        return;
+    }
+    if (b == Button::select)
+        selectTapped = true; // unless another button comes while it's held
+    else
+        selectTapped = false;
     if (b == Button::a && page == 5)
         setsArmed = true; // loads or launches on release, unless B saves first
     act(b, false);
@@ -1509,6 +1522,12 @@ void Ui::release(Button b)
     if (!held[i])
         return;
     held[i] = false;
+    if (b == Button::select && selectTapped)
+    {
+        selectTapped = false;
+        helpOpen = true;
+        return;
+    }
     performRelease(b);
     if (b == Button::b && bArmed)
     {
@@ -2439,6 +2458,16 @@ void Ui::laneEdit(int delta, bool coarse)
 
 void Ui::draw(Canvas& c)
 {
+    struct Help
+    {
+        Ui& u;
+        Canvas& c;
+        ~Help()
+        {
+            if (u.helpOpen)
+                u.drawHelp(c);
+        }
+    } help{*this, c};
     c.rect(0, 0, kWidth, kHeight, kBg);
     drawHeader(c);
     drawChannels(c);
@@ -3284,6 +3313,92 @@ void Ui::drawSets(Canvas& c)
         tile(x, y, sw, sh, setsCol == 4 + col && setsRow == row, playing == s ? kPulse : kStep, playing == s ? 46 : 255,
              buf, playing == s ? "Playing" : (full ? "Saved" : "Empty"),
              playing == s ? kPulse : (full ? kSoft : kDim));
+    }
+}
+
+// The help screen (Select tapped): every shortcut, in four groups.
+void Ui::drawHelp(Canvas& c)
+{
+    struct Line
+    {
+        const char* keys;
+        const char* what;
+    };
+    struct Group
+    {
+        const char* title;
+        int count;
+        Line lines[10];
+    };
+    static const Group groups[4] = {
+        {"Play",
+         7,
+         {{"Start", "play / stop"},
+          {"L1  R1", "previous / next channel"},
+          {"L2  R2", "previous / next page"},
+          {"B", "mute the channel (tap)"},
+          {"C", "progression on / off (tap)"},
+          {"Select", "this help (tap)"},
+          {"Select + Start", "quit (saves)"}}},
+        {"Edit",
+         8,
+         {{"Pad", "move between settings"},
+          {"A + left / right", "change by one"},
+          {"A + up / down", "change by more"},
+          {"A + B  Role row", "set the channel up for its role"},
+          {"A + B  Lanes", "clear a step; tie a note (Notes)"},
+          {"A + B  Synth", "back to the preset"},
+          {"A  /  A + B  Sets", "load or launch / save here"},
+          {"Select + Y", "button test"}}},
+        {"Shift the music (hold)",
+         7,
+         {{"B + up / down", "more / fewer pulses"},
+          {"B + left / right", "rotate the rhythm"},
+          {"C + pad", "key: ^IV  >V  vbVII  <vi"},
+          {"X", "fill: up / down pulses, l / r range"},
+          {"Y", "freeze: l / r slide, up / down octaves"},
+          {"Z", "heat; down: cool, up: heat"},
+          {"", "Changes land at the launch point"}}},
+        {"Scenes and roles",
+         6,
+         {{"Select + pad", "scene ^A  >B  vC  <D"},
+          {"Select + A", "back home"},
+          {"Select + L1 / R1", "scope: All, a role, Bed + Melody"},
+          {"Select + B", "mute the scope (Bed + Melody: Drop)"},
+          {"Sets page", "8 set slots, scenes A-D, Home"},
+          {"Settings", "Project, Save project"}}},
+    };
+
+    const int x0 = kMargin, y0 = kChannelsY - 4, w = kWidth - 2 * kMargin, h = kHeight - 40 - y0;
+    c.rect(x0, y0, w, h, kCard, 16);
+    label(c, x0 + 28, y0 + 34, "Shortcuts", kText, 26, Weight::bold);
+    label(c, x0 + w - 28, y0 + 34, "any button closes this", kDim, 16, Weight::regular, Align::right);
+
+    const int colW = (w - 28 * 3) / 2;
+    for (int g = 0; g < 4; g++)
+    {
+        const Group& gr = groups[g];
+        const int gx = x0 + 28 + (g % 2) * (colW + 28);
+        int gy = y0 + 76 + (g / 2) * 440;
+        label(c, gx, gy, gr.title, kAccent, 20, Weight::bold);
+        gy += 40;
+        for (int i = 0; i < gr.count; i++)
+        {
+            const Line& l = gr.lines[i];
+            const int cy = gy + i * 42;
+            if (l.keys[0])
+            {
+                const int kw = c.textWidth(l.keys, 16, Weight::bold) + 20;
+                c.rect(gx, cy - 15, kw, 30, kFaint, 8);
+                label(c, gx + kw / 2, cy, l.keys, kText, 16, Weight::bold, Align::center);
+                char buf[64];
+                snprintf(buf, sizeof(buf), "%s", l.what);
+                fit(c, buf, colW - kw - 16, 17);
+                label(c, gx + kw + 14, cy, buf, kSoft, 17);
+            }
+            else
+                label(c, gx, cy, l.what, kDim, 16);
+        }
     }
 }
 

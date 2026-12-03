@@ -145,6 +145,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone) |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
+| Select (tap) | Tab | **help**: every shortcut on one screen (any button closes it) |
 
 **Role** (a channel's settings, under On): what the channel is for: Bed,
 Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it

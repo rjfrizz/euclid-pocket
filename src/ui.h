@@ -98,6 +98,12 @@ class Ui
     const Row* pendingRow = nullptr;
 
     bool buttonTest = false;
+
+    // The help screen: Select tapped on its own opens it (any button closes
+    // it); Select held with another button is a shortcut, not a tap.
+    bool helpOpen = false;
+    bool selectTapped = false;
+    void drawHelp(Canvas& c);
     std::string lastRaw;
     Button lastButton = Button::count;
 
