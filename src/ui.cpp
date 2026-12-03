@@ -527,7 +527,7 @@ constexpr int kLaneColumns = 16; // steps on a grid row
 const char* const kLaneNames[kLaneCount] = {"Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses"};
 const char* const kLaneAbout[kLaneCount] = {
     "Moves the notes up or down",           "Each step's note mode",
-    "Step length, a cycle at a time",       "SEQ note order",
+    "Step length, a cycle at a time",       "Note order: SEQ, scales, arps",
     "The chord each step plays",            "Sample instrument (Mono output)",
     "Pulses, a cycle at a time",
 };

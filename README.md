@@ -215,6 +215,11 @@ sour a move to Ab; **Keep** lets every note ring to its gate; **Cut all**
 releases them all. Not while Freeze holds them. Voicing, Pitch lanes and
 Held notes are kept with the set, the slots and projects.
 
+**Order** (the Notes editor's chip, and the Order lane) turns scales and
+arps as well as SEQ: Fwd as the mode says, Back descending (Scale up, Arp
+up), Pong up and down, Rand the run's notes in no order. Walk and Rand
+modes are random already.
+
 Below it are the lanes: Pitch (the Shift lane:
 semitones or scale steps added to the notes) and Mode, Division, Order,
 Chord, Sample and Pulses (each step sets that setting, or `-` for the
