@@ -1,7 +1,13 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string>
+
+namespace euclid
+{
+class Engine;
+}
 
 // Sets and scenes, kept as the Tracker keeps them, in the same files, so a
 // Sets/ folder copied between the two carries everything:
@@ -45,6 +51,11 @@ bool recallScene(int scene); // false if it's empty
 // all of them back.
 bool recallSceneFor(int scene, uint8_t channels);
 bool hasScene(int scene);
+// A scene from a set image made elsewhere (Mutate's variants).
+bool setScene(int scene, const uint8_t* image, size_t length);
+// A copy of the engine that plays nothing: for working on a set image
+// without touching what's playing.
+euclid::Engine& scratch();
 bool returnHome(); // false if no scene was playing
 bool keepAsHome(); // what's playing becomes home
 int activeScene(); // -1: home

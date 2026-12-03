@@ -147,17 +147,27 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Select + Start | Tab + Return | quit (saves) |
 | Select (tap) | Tab | **help**: every shortcut on one screen (any button closes it) |
 
+**Groove** (a channel's settings, after Division; the list scrolls):
+**Swing** (every second step later, up to 75%), **Lay back** (every step a
+little late, behind the beat), **Ghosts** (a second, quiet Euclidean
+pattern on the rests, replaying the last notes softly) and **Avoid** (rest
+wherever another channel plays: a bass avoiding the kick makes one line
+with it). Saved in the set; the engine does them, so the Tracker has them.
+
 **Role** (a channel's settings, under On): what the channel is for: Bed,
 Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it
 (its rhythm at the launch point; its sound too, if its part is its own):
 - **Bed**: slow (1/4), two pulses in 8, 7th chords voice-led, held legato,
   octave 4, Warm Pad.
-- **Bass**: roots and fifths in SEQ, 1/8, five pulses in 16, Saw Bass.
+- **Bass**: roots and fifths in SEQ, 1/8, five pulses in 16, Saw Bass,
+  avoiding the Kick (or the first Drums channel).
 - **Melody**: a walking line, 1/16, seven pulses in 16, octave 5 over two,
   85% chance, an accent modulator on velocity, E-Piano.
 - **Drums**: one fixed-pitch drum (by its Name: Kick, Snare, Hat...), four
   pulses in 16.
 
+Each setup also places the part in the mix, near or far: a melody louder,
+bright and fairly dry; a bed quieter, darker and wet; bass and drums dry.
 Roles are saved with the set, slots and projects. Scenes then work per role:
 holding Select, L1 / R1 picks the scope and the D-pad launches a scene for
 just those channels (a new melody over the same bed, or new harmony under
@@ -214,6 +224,17 @@ the new key, so common tones and pedal points ring on but a held E doesn't
 sour a move to Ab; **Keep** lets every note ring to its gate; **Cut all**
 releases them all. Not while Freeze holds them. Voicing, Pitch lanes and
 Held notes are kept with the set, the slots and projects.
+
+**Transform** (the Notes editor's fourth chip): pick Invert, Reverse,
+Rotate (each pulse takes the notes before's; the rhythm stays), Up a step or
+Down a step (in the key) with A + left / right, then A + B applies it. Tied
+chords keep their shape.
+
+**Mutate scenes** (Settings, right column; A + right, let go): scene A
+becomes what's playing and B, C and D each one meaningful change from it
+(Clones) or from the one before (Generations): pulses, rotation, the notes
+or mode, the chord, the octave, or the groove. The footer says what each
+changed; launch them with Select + the D-pad.
 
 **Order** (the Notes editor's chip, and the Order lane) turns scales and
 arps as well as SEQ: Fwd as the mode says, Back descending (Scale up, Arp

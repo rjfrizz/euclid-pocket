@@ -346,12 +346,7 @@ bool recallSceneFor(int s, uint8_t mask)
     }
     // The scene, unpacked into a copy of the engine that plays nothing,
     // then those channels copied across, waiting for the launch point.
-    static Engine* scratch = nullptr;
-    if (!scratch)
-    {
-        scratch = new Engine();
-        scratch->init(Output());
-    }
+    Engine* scratch = &library::scratch();
     if (!deserializeSet(*scratch, sceneImage[s], sceneLength[s]))
         return false;
     E().setImmediate(false);
@@ -376,6 +371,26 @@ bool recallSceneFor(int s, uint8_t mask)
 }
 
 bool hasScene(int s) { return s >= 0 && s < kScenes && sceneLength[s] > 0; }
+
+bool setScene(int s, const uint8_t* image, size_t length)
+{
+    if (s < 0 || s >= kScenes || length == 0 || length > kSetFileSize)
+        return false;
+    memcpy(sceneImage[s], image, length);
+    sceneLength[s] = static_cast<uint16_t>(length);
+    return true;
+}
+
+Engine& scratch()
+{
+    static Engine* e = nullptr;
+    if (!e)
+    {
+        e = new Engine();
+        e->init(Output());
+    }
+    return *e;
+}
 
 bool returnHome()
 {

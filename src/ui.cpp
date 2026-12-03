@@ -156,6 +156,43 @@ const Row kChannelRows[] = {
      [](Ui& u, int v) { E().setDivision(u.selectedChannel(), static_cast<Division>(v)); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, divisionName(static_cast<Division>(v))); }, 0,
      static_cast<int>(Division::count) - 1, 1},
+    // Groove (the engine's): every second step later (Swing), every step a
+    // little late (Lay back), soft notes on the rests (Ghosts), resting
+    // where another channel plays (Avoid: a bass under a kick).
+    EXPR_ROW("Swing", swing, 0, 7, 1, [](Ui&, int v, char* o, size_t n) {
+        if (v == 0)
+            copyText(o, n, "Straight");
+        else
+            snprintf(o, n, "%d%%", 50 + v * 25 / 7);
+    }),
+    EXPR_ROW("Lay back", layBack, 0, 7, 1, [](Ui&, int v, char* o, size_t n) {
+        if (v == 0)
+            copyText(o, n, "On the beat");
+        else
+            snprintf(o, n, "+%d", v);
+    }),
+    EXPR_ROW("Ghosts", ghostPulses, 0, 31, 4, [](Ui&, int v, char* o, size_t n) {
+        if (v == 0)
+            copyText(o, n, "Off");
+        else
+            snprintf(o, n, "%d", v);
+    }),
+    {"Avoid", [](Ui& u) { return static_cast<int>(E().getExpression(u.selectedChannel()).avoid); },
+     [](Ui& u, int v) {
+         Expression x = E().getExpression(u.selectedChannel());
+         x.avoid = static_cast<uint8_t>(v);
+         E().setExpression(u.selectedChannel(), x);
+     },
+     [](Ui&, int v, char* o, size_t n) {
+         if (v == 0)
+             copyText(o, n, "Nothing");
+         else
+         {
+             const char* name = E().getNameShown(v - 1);
+             snprintf(o, n, "Channel %d%s%s", v, name ? " " : "", name ? name : "");
+         }
+     },
+     0, kChannels, 1},
     {"Chord", [](Ui& u) { return static_cast<int>(E().getExpression(u.selectedChannel()).chord); },
      [](Ui& u, int v) {
          Expression x = E().getExpression(u.selectedChannel());
@@ -386,6 +423,14 @@ const Row kGlobalRows[] = {
     {"Clock out", [](Ui&) { return P().clockOut() ? 1 : 0; }, [](Ui&, int v) { P().setClockOut(v != 0); },
      fmtOnOff, 0, 1, 1},
     // Save: A + right picks how, letting go saves.
+    // Mutate scenes (DeSantis, "Creating Variation 1 and 2"): scene A what's
+    // playing, B C D each one meaningful change away, from A (clones) or
+    // from the one before (generations). A + right picks, letting go makes.
+    {"Mutate scenes", [](Ui&) { return 0; }, [](Ui& u, int v) { u.mutateScenes(v == 2); },
+     [](Ui&, int v, char* o, size_t n) {
+         copyText(o, n, v == 1 ? "Clones into B C D" : (v == 2 ? "Generations: B C D" : "A + right"));
+     },
+     0, 2, 1, nullptr, true},
     // Projects (projects/NAME/Euclid, as the Tracker keeps one): pick one
     // and let go of A to open it, or New (empty) for a clean slate.
     {"Project",
@@ -620,6 +665,87 @@ constexpr int kLaneListCount = kLaneCount + 1;
 int laneAt(int pos) { return pos == 0 ? kNotesLane : pos - 1; } // list position -> lane
 int lanePos(int lane) { return lane == kNotesLane ? 0 : lane + 1; }
 
+// Note transformations on a SEQ list (DeSantis, "Creating Variation 3"),
+// a whole entry (a note, or tied notes: a chord) at a time, its shape kept:
+// invert (upside down round the middle of its range), reverse, rotate (each
+// pulse takes the entry before's notes; the rhythm stays), a scale step up
+// or down. Works on any engine (Mutate uses a scratch one).
+const char* const kTransformNames[5] = {"Invert", "Reverse", "Rotate", "Up a step", "Down a step"};
+
+bool inKey(int note, const Key& k) { return ((scaleDef[k.scale <= MAX_SCALE ? k.scale : 0] | 1u) >> ((note - k.root + 120) % 12)) & 1u; }
+int snapInKey(int note, const Key& k)
+{
+    for (int d = 0; d < 6; d++)
+    {
+        if (inKey(note - d, k))
+            return note - d;
+        if (inKey(note + d, k))
+            return note + d;
+    }
+    return note;
+}
+int stepInKey(int note, int dir, const Key& k)
+{
+    note = snapInKey(note, k);
+    do
+        note += dir;
+    while (note > 0 && note < 127 && !inKey(note, k));
+    return note;
+}
+
+bool transformNotes(Engine& e, int ch, int op)
+{
+    const Rhythm r = e.getRhythm(ch);
+    const Key key = e.getGlobalKey();
+    std::vector<std::vector<int>> entries;
+    for (int i = 0; i < r.noteCount; i++)
+    {
+        if (i == 0 || !(r.tieMask & (1u << i)))
+            entries.push_back({});
+        entries.back().push_back(r.notes[i]);
+    }
+    if (entries.empty())
+        return false;
+    switch (op)
+    {
+        case 0:
+        {
+            int lo = 127, hi = 0;
+            for (auto& en : entries)
+            {
+                lo = en[0] < lo ? en[0] : lo;
+                hi = en[0] > hi ? en[0] : hi;
+            }
+            for (auto& en : entries)
+            {
+                const int root = snapInKey(lo + hi - en[0], key);
+                const int shift = root - en[0];
+                for (int& n : en)
+                    n += shift;
+            }
+            break;
+        }
+        case 1: std::reverse(entries.begin(), entries.end()); break;
+        case 2: std::rotate(entries.rbegin(), entries.rbegin() + 1, entries.rend()); break;
+        default:
+            for (auto& en : entries)
+                for (int& n : en)
+                    n = stepInKey(n, op == 3 ? 1 : -1, key);
+    }
+    uint8_t notes[kMaxNotes];
+    uint16_t ties = 0;
+    int count = 0;
+    for (auto& en : entries)
+        for (size_t j = 0; j < en.size() && count < kMaxNotes; j++)
+        {
+            if (j > 0)
+                ties = static_cast<uint16_t>(ties | (1u << count));
+            notes[count++] = static_cast<uint8_t>(en[j] < 0 ? 0 : (en[j] > 127 ? 127 : en[j]));
+        }
+    e.setNotes(ch, notes, static_cast<uint8_t>(count), ties);
+    return true;
+}
+
 void setNoteList(int ch, const Rhythm& r, int count, uint16_t ties)
 {
     count = count < 1 ? 1 : (count > kMaxNotes ? kMaxNotes : count);
@@ -641,9 +767,12 @@ const Row kNoteRows[] = {
      [](Ui& u, int v) { E().setMode(u.selectedChannel(), static_cast<NoteMode>(v)); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, noteModeName(static_cast<NoteMode>(v))); }, 0,
      static_cast<int>(NoteMode::count) - 1, 1},
+    // Pick with A + left / right; A + B applies it.
+    {"Transform", [](Ui& u) { return u.transformPick(); }, [](Ui& u, int v) { u.transformPick() = v; },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, kTransformNames[v < 0 || v > 4 ? 0 : v]); }, 0, 4, 1},
 };
 
-int laneRowCount(Ui& u) { return u.selectedLane() == kNotesLane ? 3 : (u.selectedLane() == 0 ? 4 : 3); }
+int laneRowCount(Ui& u) { return u.selectedLane() == kNotesLane ? 4 : (u.selectedLane() == 0 ? 4 : 3); }
 const Row* laneRows(Ui& u) { return u.selectedLane() == kNotesLane ? kNoteRows : kLaneRows; }
 
 // The Mixer page: the strip a channel plays through (its part, or its
@@ -752,7 +881,8 @@ constexpr int kChannelsY = 88;
 constexpr int kChannelLine = 42;
 constexpr int kPanelY = kChannelsY + 8 * kChannelLine + 12;
 constexpr int kPanelPad = 8;
-constexpr int kPanelLine = 28;
+constexpr int kPanelLine = 29;
+constexpr int kPanelRows = 20; // rows a card shows; the channel settings scroll past that
 constexpr int kLeftX = kMargin;
 constexpr int kLeftW = 716;
 constexpr int kRightX = kLeftX + kLeftW + 12;
@@ -1315,6 +1445,141 @@ void Ui::scene(int s, bool save)
         say(std::string("Scene ") + letter + " is empty: A + B on it saves what's playing");
 }
 
+namespace
+{
+// One meaningful change to a random channel of e (sound aside: that's the
+// Pocket's, not the set's). Says what it did.
+std::string mutateOnce(Engine& e)
+{
+    int playing[kChannels], n = 0;
+    for (int ch = 0; ch < kChannels; ch++)
+        if (e.getExpression(ch).enabled)
+            playing[n++] = ch;
+    if (n == 0)
+        return "nothing playing";
+    const int ch = playing[std::rand() % n];
+    Rhythm r = e.getRhythm(ch);
+    Expression x = e.getExpression(ch);
+    const char* nm = e.getNameShown(ch);
+    std::string who = "ch" + std::to_string(ch + 1) + (nm ? std::string(" ") + nm : "");
+    char what[64];
+    const int steps = r.steps ? r.steps : 1;
+    switch (std::rand() % 6)
+    {
+        case 0: // rhythm: pulses
+        {
+            int d = (std::rand() % 2 ? 1 : -1) * (1 + std::rand() % 2);
+            int p = r.pulses + d;
+            p = p < 1 ? 1 : (p > steps - 1 ? steps - 1 : p);
+            if (p == r.pulses)
+                p = r.pulses > 1 ? r.pulses - 1 : r.pulses + 1;
+            snprintf(what, sizeof(what), "pulses %d>%d", r.pulses, p);
+            e.setPulses(ch, static_cast<uint8_t>(p));
+            break;
+        }
+        case 1: // rhythm: rotation
+        {
+            const int k = 1 + std::rand() % 3;
+            snprintf(what, sizeof(what), "rotated +%d", k);
+            e.setRotation(ch, static_cast<uint8_t>((r.rotation + k) % steps));
+            break;
+        }
+        case 2: // melody: a transformation, or another generated mode
+            if (r.mode == NoteMode::seq)
+            {
+                const int op = std::rand() % 3;
+                transformNotes(e, ch, op);
+                snprintf(what, sizeof(what), "notes %s", kTransformNames[op]);
+            }
+            else
+            {
+                static const NoteMode modes[] = {NoteMode::walk, NoteMode::scaleUp, NoteMode::scaleUpDown,
+                                                 NoteMode::arpUp, NoteMode::arpUpDown, NoteMode::random};
+                NoteMode m = r.mode;
+                while (m == r.mode)
+                    m = modes[std::rand() % 6];
+                snprintf(what, sizeof(what), "mode %s", noteModeName(m));
+                e.setMode(ch, m);
+            }
+            break;
+        case 3: // harmony: the chord
+        {
+            static const ChordType chords[] = {ChordType::single, ChordType::triad, ChordType::seventh};
+            ChordType t = x.chord;
+            while (t == x.chord)
+                t = chords[std::rand() % 3];
+            x.chord = t;
+            snprintf(what, sizeof(what), "chord %s", chordTypeName(t));
+            e.setExpression(ch, x);
+            break;
+        }
+        case 4: // register: octave
+        {
+            const int d = std::rand() % 2 ? 1 : -1;
+            int o = x.octave + d;
+            o = o < 1 ? 2 : (o > 7 ? 6 : o);
+            snprintf(what, sizeof(what), "octave %d>%d", x.octave, o);
+            x.octave = static_cast<uint8_t>(o);
+            e.setExpression(ch, x);
+            break;
+        }
+        default: // groove: swing or ghosts
+            if (std::rand() % 2)
+            {
+                x.swing = x.swing ? 0 : 4;
+                snprintf(what, sizeof(what), x.swing ? "swung" : "straight");
+            }
+            else
+            {
+                x.ghostPulses = static_cast<uint8_t>(x.ghostPulses ? 0 : 3);
+                snprintf(what, sizeof(what), x.ghostPulses ? "ghost notes" : "no ghosts");
+            }
+            e.setExpression(ch, x);
+    }
+    return who + " " + what;
+}
+} // namespace
+
+// Mutate scenes: A what's playing; B, C and D one meaningful change each,
+// from A (clones) or from the scene before (generations), worked out on a
+// scratch engine so nothing playing changes.
+void Ui::mutateScenes(bool generations)
+{
+    static bool seeded = false;
+    if (!seeded)
+    {
+        std::srand(static_cast<unsigned>(now ^ 0x5eed));
+        seeded = true;
+    }
+    uint8_t base[kSetFileSize], img[kSetFileSize];
+    const size_t len = serializeSet(E(), 0, base, sizeof(base));
+    if (!len || !library::setScene(0, base, len))
+    {
+        say("Couldn't mutate");
+        return;
+    }
+    Engine& s = library::scratch();
+    std::string said = "A as now";
+    size_t from = len;
+    uint8_t prev[kSetFileSize];
+    memcpy(prev, base, len);
+    for (int k = 1; k < library::kScenes; k++)
+    {
+        if (!deserializeSet(s, generations ? prev : base, generations ? from : len))
+            break;
+        const std::string what = mutateOnce(s);
+        const size_t n = serializeSet(s, 0, img, sizeof(img));
+        library::setScene(k, img, n);
+        if (generations)
+        {
+            memcpy(prev, img, n);
+            from = n;
+        }
+        said += std::string("; ") + static_cast<char>('A' + k) + ": " + what;
+    }
+    say(said);
+}
+
 uint8_t Ui::scopeMask() const
 {
     if (sceneScope == 0)
@@ -1402,6 +1667,17 @@ void Ui::setUpRole(int ch)
             x.gate = 60;
             x.velocity = 100;
             sound = "Saw Bass";
+            // Resting under the kick (or the first drum channel), so the two
+            // make one line.
+            for (int other = 0; other < kChannels && !x.avoid; other++)
+            {
+                const char* nm = E().getNameShown(other);
+                if (other != ch && roles[other] == 4 && nm && strstr(nm, "Kick"))
+                    x.avoid = static_cast<uint8_t>(other + 1);
+            }
+            for (int other = 0; other < kChannels && !x.avoid; other++)
+                if (other != ch && roles[other] == 4)
+                    x.avoid = static_cast<uint8_t>(other + 1);
             break;
         }
         case 3: // melody: a walking line up high, accented, not every note
@@ -1463,12 +1739,27 @@ void Ui::setUpRole(int ch)
     const bool setSound = x.output != ChannelOutput::sampler && !shared && preset >= 0;
     if (setSound)
     {
+        // Its place in the depth (DeSantis's foreground, middle ground and
+        // background): a melody near, bright and dry-ish; a bed far, dark
+        // and wet; bass and drums dry and steady.
         P().lock();
         P().sound().setPartPreset(part, P().sound().firstSynth() + preset);
+        Sound::Mix& m = P().sound().mix(part);
+        m.pan = 0;
+        m.resonance = 0;
+        switch (r)
+        {
+            case 1: m.volume = 85; m.cutoff = 80; m.reverb = 75; m.delay = 10; break;
+            case 2: m.volume = 100; m.cutoff = 110; m.reverb = 0; m.delay = 0; break;
+            case 3: m.volume = 110; m.cutoff = 127; m.reverb = 25; m.delay = 30; break;
+            default: m.volume = 100; m.cutoff = 127; m.reverb = 10; m.delay = 0; break;
+        }
+        P().sound().mixEdited(part);
         P().unlock();
     }
     say(std::string("Channel ") + std::to_string(ch + 1) + " set up as " + kRoleNames[r] +
-        (setSound ? std::string(" (") + sound + ")" : shared ? " (its part is shared: sound kept)" : "") +
+        (setSound ? std::string(" (") + sound + ", its mix)" : shared ? " (its part is shared: sound and mix kept)" : "") +
+        (r == 2 && x.avoid ? std::string(", avoiding channel ") + std::to_string(x.avoid) : "") +
         (P().isPlaying() ? ", the rhythm at the launch point" : ""));
 }
 
@@ -2322,6 +2613,13 @@ bool Ui::laneAct(Button b, bool repeat)
     }
     if (b == Button::b && editing)
     {
+        if (!laneList && laneRow == 0 && lane == kNotesLane && laneCol == 3)
+        {
+            if (transformNotes(E(), channel, transformChoice))
+                say(std::string(kTransformNames[transformChoice]) + ": channel " + std::to_string(channel + 1) +
+                    "'s notes");
+            return true;
+        }
         if (!laneList && laneRow > 0 && lane == kNotesLane)
         {
             // A note tied to the one before plays with it, as a chord (at most
@@ -2735,13 +3033,32 @@ void Ui::drawPanel(Canvas& c)
         drawSets(c);
         return;
     }
-    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int h = kPanelRows * kPanelLine + 2 * kPanelPad;
     c.rect(kLeftX, kPanelY, kLeftW, h, kCard, 16);
     c.rect(kRightX, kPanelY, kRightW, h, kCard, 16);
     for (int col = 0; col < 2; col++)
-        for (int i = 0; i < rowCount(col); i++)
-            drawRow(c, rowAt(col, i), col == 0 ? kLeftX : kRightX, kPanelY + kPanelPad + i * kPanelLine,
-                    col == 0 ? kLeftW : kRightW, col == column && i == row[col]);
+    {
+        // More rows than fit: the window follows the cursor, with a line
+        // at the bottom saying how many are above and below.
+        const int n = rowCount(col);
+        const int shown = n > kPanelRows ? kPanelRows - 1 : n;
+        int first = 0;
+        if (n > shown)
+        {
+            first = row[col] - shown / 2;
+            first = first < 0 ? 0 : (first > n - shown ? n - shown : first);
+        }
+        const int x0 = col == 0 ? kLeftX : kRightX, w = col == 0 ? kLeftW : kRightW;
+        for (int i = first; i < n && i < first + shown; i++)
+            drawRow(c, rowAt(col, i), x0, kPanelY + kPanelPad + (i - first) * kPanelLine, w,
+                    col == column && i == row[col]);
+        if (n > shown)
+        {
+            char more[40];
+            snprintf(more, sizeof(more), "^ %d above      %d below v", first, n - first - shown);
+            label(c, x0 + w / 2, kPanelY + h - 22, more, kDim, 14, Weight::regular, Align::center);
+        }
+    }
 }
 
 // The selected channel's four modulators, side by side: each with a graph
@@ -2749,7 +3066,7 @@ void Ui::drawPanel(Canvas& c)
 // destination.
 void Ui::drawMods(Canvas& c)
 {
-    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int h = kPanelRows * kPanelLine + 2 * kPanelPad;
     const int gap = 12;
     const int w = (kWidth - 2 * kMargin - (kModsPerChannel - 1) * gap) / kModsPerChannel;
     const int saved = mod;
@@ -2839,7 +3156,7 @@ void Ui::drawNotes(Canvas& c, int ex, int ew, int h)
 
     int cx = ex + 16;
     const int chipY = kPanelY + 64, chipH = 44;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
     {
         const Row& row = kNoteRows[i];
         const bool here = !laneList && laneRow == 0 && laneCol == i;
@@ -2897,7 +3214,7 @@ void Ui::drawNotes(Canvas& c, int ex, int ew, int h)
 void Ui::drawLanes(Canvas& c)
 {
     char buf[48];
-    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int h = kPanelRows * kPanelLine + 2 * kPanelPad;
     const int listW = 260, gap = 12;
     const int ex = kMargin + listW + gap, ew = kWidth - kMargin - ex;
     Expression x = E().getExpression(channel);
@@ -3032,7 +3349,7 @@ void Ui::drawLanes(Canvas& c)
 void Ui::drawMixer(Canvas& c)
 {
     char buf[48];
-    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int h = kPanelRows * kPanelLine + 2 * kPanelPad;
     const int fxW = 300, gap = 8;
     const int fxX = kWidth - kMargin - fxW;
     const int sw = (fxX - 12 - kMargin - (kChannels - 1) * gap) / kChannels;
@@ -3145,7 +3462,7 @@ void Ui::drawMixer(Canvas& c)
 void Ui::drawSynth(Canvas& c)
 {
     char buf[64];
-    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int h = kPanelRows * kPanelLine + 2 * kPanelPad;
     const int gap = 12;
     const int w = (kWidth - 2 * kMargin - (kSynthColumnCount - 1) * gap) / kSynthColumnCount;
     Sound& snd = P().sound();
@@ -3217,7 +3534,7 @@ void Ui::drawSynth(Canvas& c)
 void Ui::drawSets(Canvas& c)
 {
     char buf[48];
-    const int h = rowCount(0) * kPanelLine + 2 * kPanelPad;
+    const int h = kPanelRows * kPanelLine + 2 * kPanelPad;
     const int scW = 420, gap = 12;
     const int slW = kWidth - 2 * kMargin - scW - gap;
     const int scX = kMargin + slW + gap;
@@ -3433,7 +3750,12 @@ void Ui::drawFooter(Canvas& c)
     }
     if (now < messageUntil)
     {
-        label(c, kMargin + 8, cy, message.c_str(), kPulse, 22);
+        // Long ones (Mutate's list) smaller, then cut to fit.
+        char buf[256];
+        snprintf(buf, sizeof(buf), "%s", message.c_str());
+        const int size = c.textWidth(buf, 22) > kWidth - 2 * kMargin - 16 ? 17 : 22;
+        fit(c, buf, kWidth - 2 * kMargin - 16, size);
+        label(c, kMargin + 8, cy, buf, kPulse, size);
         return;
     }
 

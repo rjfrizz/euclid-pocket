@@ -204,6 +204,7 @@ class Ui
     // Select + D-pad scenes and Select + B mutes act on: 0 all, 1-4 a role,
     // 5 bed and melody. Letting go of Select puts it back to all.
     uint8_t roles[8] = {};
+    int transformChoice = 0; // the Notes editor's Transform: 0 invert .. 4 down a step
     int sceneScope = 0;
     uint8_t scopeMask() const;
     void setUpRole(int ch);
@@ -275,6 +276,8 @@ class Ui
     const std::vector<std::string>& projectList() const { return projects; }
     const std::string& projectName() const { return project; }
     uint8_t& role(int ch) { return roles[ch & 7]; }
+    int& transformPick() { return transformChoice; }
+    void mutateScenes(bool generations);
     void saveProject(bool asNew);
     void openProject(const std::string& name);
     void newProject();
