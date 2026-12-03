@@ -370,16 +370,41 @@ const Row kGlobalRows[] = {
     {"Clock out", [](Ui&) { return P().clockOut() ? 1 : 0; }, [](Ui&, int v) { P().setClockOut(v != 0); },
      fmtOnOff, 0, 1, 1},
     // Save: A + right picks how, letting go saves.
-    {"Save", [](Ui&) { return 0; }, [](Ui& u, int v) { u.saveSet(v == 1); },
+    // Projects (projects/NAME/Euclid, as the Tracker keeps one): pick one
+    // and let go of A to open it, or New (empty) for a clean slate.
+    {"Project",
+     [](Ui& u) {
+         const auto& list = u.projectList();
+         for (size_t i = 0; i < list.size(); i++)
+             if (list[i] == u.projectName())
+                 return static_cast<int>(i);
+         return static_cast<int>(list.size()); // none open: New (empty)
+     },
+     [](Ui& u, int v) {
+         if (v >= static_cast<int>(u.projectList().size()))
+             u.newProject();
+         else
+             u.openProject(u.projectList()[v]);
+     },
+     [](Ui& u, int v, char* o, size_t n) {
+         const auto& list = u.projectList();
+         if (v < static_cast<int>(list.size()))
+             copyText(o, n, list[v].c_str());
+         else
+             copyText(o, n, u.projectName().empty() ? "Unsaved" : "New (empty)");
+     },
+     0, 0, 1, [](Ui& u) { return static_cast<int>(u.projectList().size()); }, true},
+    // Save project: A + right picks how, letting go saves.
+    {"Save project", [](Ui&) { return 0; }, [](Ui& u, int v) { u.saveProject(v == 1); },
      [](Ui& u, int v, char* o, size_t n) {
          if (v == 1)
-             copyText(o, n, "As a new set");
+             copyText(o, n, "As a new project");
          else if (v == 2)
-             snprintf(o, n, "Over %s", u.setFile() >= 0 ? fs::path(u.setName(u.setFile())).stem().string().c_str() : "?");
+             snprintf(o, n, "Over %s", u.projectName().c_str());
          else
              copyText(o, n, "A + right");
      },
-     0, 0, 1, [](Ui& u) { return u.setFile() >= 0 ? 2 : 1; }, true},
+     0, 0, 1, [](Ui& u) { return u.projectName().empty() ? 1 : 2; }, true},
 };
 
 constexpr int kChannelRowCount = sizeof(kChannelRows) / sizeof(kChannelRows[0]);
@@ -777,6 +802,7 @@ struct Config
     std::string midi;
     int clock = -1;
     int fill = -1;
+    std::string project;
     Config()
     {
         for (int& p : parts)
@@ -863,6 +889,8 @@ Config readConfig(const fs::path& path)
             l >> c.clock;
         else if (k == "perform")
             l >> c.fill;
+        else if (k == "project")
+            c.project = restOf(l);
     }
     return c;
 }
@@ -954,6 +982,7 @@ void Ui::init(const std::string& dataDir)
     E().setImmediate(true); // edits play at the next launch point, no Rec step
     library::init((fs::path(dir) / "sets").string());
     scanFiles();
+    scanProjects();
     const std::string report = loadSampleFolder();
     loadState();
     const int n = P().sound().sampleCount();
@@ -1068,7 +1097,7 @@ void Ui::loadFont(int index)
 //   synth P COUNT V1..VCOUNT PRESETNAME            (a synth sound, as edited)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
-//   midi NAME            clock 0|1            perform FILL
+//   midi NAME            clock 0|1            perform FILL          project NAME
 void Ui::saveState()
 {
     {
@@ -1077,6 +1106,7 @@ void Ui::saveState()
         c << "midi " << MidiOut::get().current() << "\n";
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
         c << "perform " << fillAmount << "\n";
+        c << "project " << project << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's
 }
@@ -1097,6 +1127,7 @@ void Ui::loadState()
         P().setClockOut(cfg.clock != 0);
     if (cfg.fill >= 1 && cfg.fill <= 16)
         fillAmount = cfg.fill;
+    project = cfg.project;
 
     loadDemoDefaults(E());
     // As on the Tracker: pitch lanes rest while a progression plays (a set
@@ -1136,6 +1167,84 @@ void Ui::loadSlot(int slot)
     say("Set " + std::to_string(slot) + (P().isPlaying() ? " at the launch point" : ""));
 }
 
+// Projects: projects/NAME/Euclid holds the sets (library) and, as
+// current.pocket and setN.pocket, the Pocket's sounds and mix.
+std::string Ui::projectDir(const std::string& name) const
+{
+    return (fs::path(dir) / "projects" / name / "Euclid").string();
+}
+
+void Ui::scanProjects()
+{
+    projects.clear();
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(fs::path(dir) / "projects", ec))
+        if (e.is_directory(ec) && fs::exists(e.path() / "Euclid" / "current.eus", ec))
+            projects.push_back(e.path().filename().string());
+    std::sort(projects.begin(), projects.end());
+}
+
+void Ui::saveProject(bool asNew)
+{
+    heatStop(true);
+    std::string name = asNew ? "" : project;
+    for (int n = 1; name.empty() && n < 1000; n++)
+    {
+        std::error_code ec;
+        const std::string candidate = "Project " + std::to_string(n);
+        if (!fs::exists(fs::path(dir) / "projects" / candidate, ec))
+            name = candidate;
+    }
+    {
+        std::ofstream c(fs::path(dir) / "sets" / "current.pocket");
+        writeConfig(*this, c);
+    }
+    if (name.empty() || !library::saveProject(projectDir(name)))
+    {
+        say("Couldn't save the project");
+        return;
+    }
+    project = name;
+    scanProjects();
+    say("Saved " + name + ": every set, scene, sound and mix");
+}
+
+void Ui::openProject(const std::string& name)
+{
+    heatStop(false);
+    {
+        std::ofstream c(fs::path(dir) / "sets" / "current.pocket");
+        writeConfig(*this, c);
+    }
+    if (!library::openProject(projectDir(name)))
+    {
+        say("Can't open " + name);
+        return;
+    }
+    std::error_code ec;
+    if (fs::exists(fs::path(dir) / "sets" / "current.pocket", ec))
+        applyConfig(*this, readConfig(fs::path(dir) / "sets" / "current.pocket"));
+    project = name;
+    scanFiles();
+    setIndex = -1;
+    say("Opened " + name + (P().isPlaying() ? " at the launch point" : "") + "; what was here is in sets/Previous");
+}
+
+void Ui::newProject()
+{
+    heatStop(false);
+    {
+        std::ofstream c(fs::path(dir) / "sets" / "current.pocket");
+        writeConfig(*this, c);
+    }
+    library::newProject();
+    project.clear();
+    scanFiles();
+    setIndex = -1;
+    say(std::string("A new project") + (P().isPlaying() ? " at the launch point" : "") +
+        "; what was here is in sets/Previous");
+}
+
 void Ui::scene(int s, bool save)
 {
     if (!save)
@@ -1163,49 +1272,6 @@ void Ui::home(bool keep)
                                   : "Already home");
 }
 
-void Ui::saveSet(bool asNew)
-{
-    std::error_code ec;
-    const fs::path setsDir = fs::path(dir) / "sets";
-    fs::create_directories(setsDir, ec);
-    std::string file;
-    if (!asNew && setIndex >= 0 && setIndex < static_cast<int>(sets.size()))
-        file = sets[setIndex];
-    for (int n = 1; file.empty() && n < 1000; n++)
-    {
-        char name[32];
-        snprintf(name, sizeof(name), "pocket-%03d.eus", n);
-        if (!fs::exists(setsDir / name, ec))
-            file = name;
-    }
-    uint8_t buf[8192];
-    const size_t len = serializeSet(E(), 0, buf, sizeof(buf), true);
-    if (file.empty() || !len)
-    {
-        say("Couldn't save");
-        return;
-    }
-    {
-        std::ofstream s(setsDir / file, std::ios::binary);
-        s.write(reinterpret_cast<const char*>(buf), static_cast<std::streamsize>(len));
-        if (!s)
-        {
-            say("Couldn't write " + file);
-            return;
-        }
-    }
-    fs::path side = setsDir / file;
-    side.replace_extension(".pocket");
-    {
-        std::ofstream c(side);
-        writeConfig(*this, c);
-    }
-    scanFiles();
-    for (size_t i = 0; i < sets.size(); i++)
-        if (sets[i] == file)
-            setIndex = static_cast<int>(i);
-    say("Saved " + fs::path(file).stem().string());
-}
 
 //------------------------------------------------------------------------------
 // Buttons

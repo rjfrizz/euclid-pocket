@@ -193,6 +193,11 @@ class Ui
     void setsAction(bool save);
     void drawSets(Canvas& c);
 
+    std::vector<std::string> projects; // projects/ folders with a project in them
+    std::string project;               // the one open ("" none)
+    void scanProjects();
+    std::string projectDir(const std::string& name) const;
+
     // MIDI out: the devices to choose from, refreshed now and then.
     std::vector<std::string> midiList;
     uint32_t midiListAt = 0;
@@ -249,7 +254,11 @@ class Ui
     // MIDI out's choices: Off, the devices, then (Android) a Bluetooth scan.
     const std::vector<std::string>& midiChoices();
     void refreshMidi();
-    // Saves the engine to a set file and the sounds and mix beside it
-    // (asNew: a new pocket-NNN.eus; else over the set loaded).
-    void saveSet(bool asNew);
+    // Projects (projects/NAME/Euclid): save (as a new "Project N", or over
+    // the one open), open, or start a new, empty one.
+    const std::vector<std::string>& projectList() const { return projects; }
+    const std::string& projectName() const { return project; }
+    void saveProject(bool asNew);
+    void openProject(const std::string& name);
+    void newProject();
 };

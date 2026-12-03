@@ -123,6 +123,104 @@ bool loadImage(const uint8_t* image, size_t length)
 std::string current(const char* ext) { return (fs::path(dir) / (std::string("current") + ext)).string(); }
 } // namespace
 
+namespace
+{
+// The files a project holds, as the Tracker's, then the Pocket's.
+std::vector<std::string> projectFiles()
+{
+    std::vector<std::string> names = {"current.eus", "current.scn", "chain.chn", "progress.prg", "current.pocket"};
+    for (int s = 1; s <= kSlots; s++)
+        for (const char* ext : {".eus", ".scn", ".pocket"})
+            names.push_back("set" + std::to_string(s) + ext);
+    return names;
+}
+
+// Each file from one folder to another (or removed there, if the first
+// hasn't it, when `mirror`).
+bool copyFiles(const fs::path& from, const fs::path& to, bool mirror)
+{
+    std::error_code ec;
+    fs::create_directories(to, ec);
+    bool ok = true;
+    for (const std::string& n : projectFiles())
+    {
+        if (fs::exists(from / n, ec))
+            ok &= fs::copy_file(from / n, to / n, fs::copy_options::overwrite_existing, ec);
+        else if (mirror)
+            fs::remove(to / n, ec);
+    }
+    return ok;
+}
+
+void keepPrevious()
+{
+    autosave();
+    copyFiles(dir, fs::path(dir) / "Previous", true);
+}
+} // namespace
+
+bool saveProject(const std::string& euclidDir)
+{
+    autosave();
+    return copyFiles(dir, euclidDir, true);
+}
+
+bool openProject(const std::string& euclidDir)
+{
+    std::error_code ec;
+    if (!fs::exists(fs::path(euclidDir) / "current.eus", ec))
+        return false;
+    keepPrevious();
+    copyFiles(euclidDir, dir, true);
+    playing = -1;
+    homeLength = 0;
+    uint8_t slot = 0;
+    slotOfState = readSet(current(".eus"), &slot) ? slot : 0;
+    readScenes(current(".scn"));
+    E().stopProgression(); // as at start-up
+    changeAtSlot = E().getChangeCount();
+    return true;
+}
+
+void newProject()
+{
+    keepPrevious();
+    std::error_code ec;
+    for (const std::string& n : projectFiles())
+        if (n != "current.eus")
+            fs::remove(fs::path(dir) / n, ec);
+    for (uint16_t& l : sceneLength)
+        l = 0;
+    playing = -1;
+    homeLength = 0;
+    slotOfState = 0;
+    // Each channel's music cleared; where it plays (on, part, output) stays,
+    // as the Tracker's new project. All at the launch point while playing.
+    E().setImmediate(false);
+    E().stopProgression();
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        const Expression old = E().getExpression(ch);
+        Expression x;
+        x.enabled = old.enabled;
+        x.muted = old.muted;
+        x.midiChannel = old.midiChannel;
+        x.output = old.output;
+        x.instrument = old.instrument;
+        Rhythm r;
+        const Key k = E().getGlobalKey();
+        r.homeRoot = k.root;
+        r.homeScale = k.scale;
+        E().setRhythm(ch, r);
+        E().setExpression(ch, x);
+        E().setName(ch, 0);
+    }
+    E().commitAll();
+    E().setImmediate(true);
+    changeAtSlot = E().getChangeCount();
+    autosave();
+}
+
 bool loadSet(const uint8_t* image, size_t length, uint8_t* slot)
 {
     E().setImmediate(false);

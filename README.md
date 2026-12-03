@@ -227,11 +227,15 @@ as on the Tracker with Shift held).
   Android puts the app away, loaded at start), and the slots `set1.eus` to
   `set8.eus` with their scenes (`set1.scn`...) and the Pocket's sounds and
   mix (`set1.pocket`...). (Older versions kept the working state in
-  `pocket.eus`; it's read once if there's no `current.eus`.) **Save**
-  (Settings, right column; A + right, let go) saves the set as a new
-  `pocket-NNN.eus`, or over the one loaded, with a `.pocket` file beside it
-  holding its tempo, sounds, mix and effects; loading the set brings those
-  back.
+  `pocket.eus`; it's read once if there's no `current.eus`.)
+- `projects/NAME/Euclid/` - a whole project: the working state, its scenes,
+  the 8 slots and theirs, and the Pocket's sounds and mix for each, laid out
+  as a Tracker project's `Euclid/` folder (copy one either way). **Project**
+  (Settings, right column) opens one when A is let go, or **New (empty)**
+  starts a clean slate (each channel's music cleared, the slots and scenes
+  emptied; the sounds stay); **Save project** saves as a new "Project N" or
+  over the one open. Opening or starting afresh first copies what's in
+  `sets/` to `sets/Previous/`.
 - `sounds/` - SoundFonts.
 - `samples/` - WAV files, in folders (see Sound).
 - `pocket.cfg` - the same as a `.pocket` file, plus the MIDI device and

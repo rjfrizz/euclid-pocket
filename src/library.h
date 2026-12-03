@@ -49,6 +49,15 @@ int activeScene(); // -1: home
 // home, its scenes stay, and it's no slot's.
 void setLoaded();
 
+// Projects, as the Tracker keeps a project's EUCLID side: a folder
+// (PROJECT/Euclid) with the working state and its scenes, the chain and
+// progressions files if there are any, the 8 slots and theirs, and the
+// Pocket's .pocket files beside them (the Tracker ignores those). Opening
+// one, or starting afresh, first copies what's in sets/ to sets/Previous.
+bool saveProject(const std::string& euclidDir); // after autosave: sets/ -> the folder
+bool openProject(const std::string& euclidDir); // the folder -> sets/, then loaded
+void newProject();                              // the slots and scenes emptied, each channel's music cleared
+
 // A set image into the engine, all of it waiting for the launch point (while
 // playing). The Pocket edits with the engine's immediate edits on, so a set
 // loaded through them would change each channel's sound (chord, velocity,
