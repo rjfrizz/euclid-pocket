@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EUCLID Pocket: E(5,8) round a ring, its pulses joined. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#232A33" android:strokeWidth="2.2" android:strokeLineJoin="round" android:pathData="M30.00,54.00a24.00,24.00 0 1,0 48.00,0a24.00,24.00 0 1,0 -48.00,0Z" />
+    <path android:fillColor="#2EC4B6" android:fillAlpha="0.18" android:pathData="M54.00,30.00L78.00,54.00L70.97,70.97L37.03,70.97L30.00,54.00Z" />
+    <path android:strokeColor="#2EC4B6" android:strokeWidth="3" android:strokeLineJoin="round" android:pathData="M54.00,30.00L78.00,54.00L70.97,70.97L37.03,70.97L30.00,54.00Z" />
+    <path android:fillColor="#4A5360" android:pathData="M68.07,37.03a2.90,2.90 0 1,0 5.80,0a2.90,2.90 0 1,0 -5.80,0ZM51.10,78.00a2.90,2.90 0 1,0 5.80,0a2.90,2.90 0 1,0 -5.80,0ZM34.13,37.03a2.90,2.90 0 1,0 5.80,0a2.90,2.90 0 1,0 -5.80,0Z" />
+    <path android:fillColor="#F0C35E" android:pathData="M48.20,30.00a5.80,5.80 0 1,0 11.60,0a5.80,5.80 0 1,0 -11.60,0ZM72.20,54.00a5.80,5.80 0 1,0 11.60,0a5.80,5.80 0 1,0 -11.60,0ZM65.17,70.97a5.80,5.80 0 1,0 11.60,0a5.80,5.80 0 1,0 -11.60,0ZM31.23,70.97a5.80,5.80 0 1,0 11.60,0a5.80,5.80 0 1,0 -11.60,0ZM24.20,54.00a5.80,5.80 0 1,0 11.60,0a5.80,5.80 0 1,0 -11.60,0Z" />
+</vector>
