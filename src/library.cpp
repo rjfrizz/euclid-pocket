@@ -372,6 +372,23 @@ bool recallSceneFor(int s, uint8_t mask)
 
 bool hasScene(int s) { return s >= 0 && s < kScenes && sceneLength[s] > 0; }
 
+bool sceneSummary(int s, uint8_t& playingMask, uint8_t& root, uint8_t& scale)
+{
+    if (s < 0 || s >= kScenes || sceneLength[s] != kSetFileSize || sceneImage[s][4] != kSetVersion)
+        return false;
+    const uint8_t* img = sceneImage[s];
+    root = img[7];
+    scale = img[8];
+    playingMask = 0;
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        const uint8_t* rec = img + kSetHeaderSize + ch * kSetChannelSize;
+        if (rec[22] && !rec[23]) // enabled, not muted
+            playingMask = static_cast<uint8_t>(playingMask | (1u << ch));
+    }
+    return true;
+}
+
 bool setScene(int s, const uint8_t* image, size_t length)
 {
     if (s < 0 || s >= kScenes || length == 0 || length > kSetFileSize)

@@ -51,6 +51,10 @@ bool recallScene(int scene); // false if it's empty
 // all of them back.
 bool recallSceneFor(int scene, uint8_t channels);
 bool hasScene(int scene);
+// What a stored scene holds at a glance: its key, and the channels
+// playing in it (on and not muted, bit per channel). False if it's empty
+// or from an older set format.
+bool sceneSummary(int scene, uint8_t& playing, uint8_t& root, uint8_t& scale);
 // A scene from a set image made elsewhere (Mutate's variants).
 bool setScene(int scene, const uint8_t* image, size_t length);
 // A copy of the engine that plays nothing: for working on a set image

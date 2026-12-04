@@ -3665,6 +3665,25 @@ void Ui::drawSets(Canvas& c)
         tile(x, y, sw, sh, setsCol == 4 + col && setsRow == row, playing == s ? kPulse : kStep, playing == s ? 46 : 255,
              buf, playing == s ? "Playing" : (full ? "Saved" : "Empty"),
              playing == s ? kPulse : (full ? kSoft : kDim));
+
+        // What's in it: its key, and which channels play (lit) or don't.
+        uint8_t mask = 0, root = 0, scale = 0;
+        if (library::sceneSummary(s, mask, root, scale))
+        {
+            snprintf(buf, sizeof(buf), "%s %s", rootName(root), scaleName(scale));
+            fit(c, buf, sw - 36, 17, Weight::bold);
+            label(c, x + 18, y + 62, buf, kText, 17, Weight::bold);
+            const int box = 15, step = (sw - 36 - box) / 7;
+            for (int ch = 0; ch < kChannels; ch++)
+            {
+                const bool on = (mask >> ch) & 1;
+                const int bx = x + 18 + ch * step, by = y + 86;
+                c.rect(bx, by, box, box + 4, on ? kAccent : kFaint, 4);
+                char num[4];
+                snprintf(num, sizeof(num), "%d", ch + 1);
+                label(c, bx + box / 2, by + (box + 4) / 2, num, on ? kCard : kDim, 11, Weight::bold, Align::center);
+            }
+        }
     }
 }
 
