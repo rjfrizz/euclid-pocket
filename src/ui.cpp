@@ -3150,9 +3150,26 @@ void Ui::drawNotes(Canvas& c, int ex, int ew, int h)
     c.rect(ex, kPanelY, ew, h, kCard, 16);
     const int hy = kPanelY + 34;
     const int tx = ex + 24 + label(c, ex + 24, hy, "Notes", kText, kBody, Weight::bold);
-    label(c, tx + 16, hy, seq ? "SEQ plays these, one a pulse; tied notes play together"
-                              : "Only heard in SEQ mode: set Mode to SEQ",
-          seq ? kDim : kPulse, 18);
+    if (!laneList && laneRow == 0 && laneCol == 3)
+    {
+        // On the Transform chip: how to use it, as keycaps.
+        int x = tx + 20;
+        auto cap = [&](const char* keys, const char* what, uint32_t ink) {
+            const int kw = c.textWidth(keys, 15, Weight::bold) + 16;
+            c.rect(x, hy - 13, kw, 26, kFaint, 7);
+            label(c, x + kw / 2, hy, keys, kText, 15, Weight::bold, Align::center);
+            x += kw + 8;
+            x += label(c, x, hy, what, ink, 17) + 18;
+        };
+        char apply[40];
+        snprintf(apply, sizeof(apply), "apply %s", kTransformNames[transformChoice]);
+        cap("A + < >", "pick", kSoft);
+        cap("A + B", apply, kPulse);
+    }
+    else
+        label(c, tx + 16, hy, seq ? "SEQ plays these, one a pulse; tied notes play together"
+                                  : "Only heard in SEQ mode: set Mode to SEQ",
+              seq ? kDim : kPulse, 18);
 
     int cx = ex + 16;
     const int chipY = kPanelY + 64, chipH = 44;
@@ -3763,8 +3780,12 @@ void Ui::drawFooter(Canvas& c)
     static const char* const hints[][2] = {{"A + Pad", "edit"}, {"L1  R1", "channel"}, {"L2  R2", "page"},
                                            {"B", "mute, rhythm"}, {"C", "prog, key"}, {"X Y Z", "fill freeze heat"},
                                            {"Start", "play"}};
-    static const char* const laneHints[][2] = {{"A + Pad", "edit"}, {"A + B", "clear step"}, {"L1  R1", "channel"},
-                                               {"L2  R2", "page"},  {"B", "mute"},        {"Start", "play"}};
+    static const char* laneHints[][2] = {{"A + Pad", "edit"}, {"A + B", "clear step"}, {"L1  R1", "channel"},
+                                         {"L2  R2", "page"},  {"B", "mute"},        {"Start", "play"}};
+    // What A + B does where the cursor is.
+    laneHints[1][1] = lane != kNotesLane || laneList ? "clear step"
+                      : laneRow == 0                 ? (laneCol == 3 ? "apply transform" : "on Transform: apply")
+                                                     : "tie to the note before";
     int x = kMargin + 8;
     static const char* const mixHints[][2] = {{"A + Pad", "edit"},   {"Left  Right", "strips, effects"},
                                               {"L2  R2", "page"},    {"B", "mute"},
