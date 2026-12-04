@@ -205,6 +205,14 @@ class Ui
     // 5 bed and melody. Letting go of Select puts it back to all.
     uint8_t roles[8] = {};
     int transformChoice = 0; // the Notes editor's Transform: 0 invert .. 4 down a step
+    // The SEQ entry each channel is playing: the engine says which is next,
+    // so when that moves on, the one it left is the one that just played.
+    uint8_t seqNext[8] = {};
+    int seqPlaying[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+  public:
+    int seqEntryPlaying(int ch) const { return seqPlaying[ch & 7]; }
+
+  private:
     int sceneScope = 0;
     uint8_t scopeMask() const;
     void setUpRole(int ch);

@@ -201,7 +201,7 @@ other CCs reach the SoundFont (expression 11, sustain 64).
 entry a pulse (Notes: how many, up to 16; Order; Mode). A + left / right
 moves a note a semitone, A + up / down an octave; editing past the end adds
 notes; A + B ties a note to the one before, so they play together as a
-chord. The entry the next pulse plays is ringed in amber.
+chord. The entry playing is ringed in amber.
 
 **Prog** (Settings, right column) also lists **key changes** after the
 progressions, in the manner of Keith Jarrett's solo concerts: long vamps,

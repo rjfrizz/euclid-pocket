@@ -1874,6 +1874,19 @@ void Ui::update(uint32_t ms)
 
     heatTick();
 
+    // Each channel's SEQ entry playing (for the Notes editor's ring).
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        const uint8_t next = E().getNextNoteIndex(ch);
+        if (!P().isPlaying())
+            seqPlaying[ch] = -1;
+        else if (next != seqNext[ch])
+            seqPlaying[ch] = seqNext[ch];
+        else if (entryCount(E().getActiveRhythm(ch)) == 1)
+            seqPlaying[ch] = 0;
+        seqNext[ch] = next;
+    }
+
     // Past a launch point: what was queued has started.
     {
         const uint32_t span = launchToMicroSteps(E().getLaunch());
@@ -3141,7 +3154,7 @@ void Ui::drawMods(Canvas& c)
 // bars, the ones past its length dimmed and the one playing lit.
 // The SEQ notes' editor: Notes, Order and Mode as chips, then the notes,
 // one a cell, as bars by pitch; a note tied to the one before is joined to
-// it (a chord), and the entry the next pulse plays is ringed in amber.
+// it (a chord), and the entry playing is ringed in amber.
 void Ui::drawNotes(Canvas& c, int ex, int ew, int h)
 {
     char buf[48];
@@ -3188,8 +3201,10 @@ void Ui::drawNotes(Canvas& c, int ex, int ew, int h)
     }
 
     // The next entry's notes.
-    const uint8_t next = E().getNextNoteIndex(channel);
-    const int nextFrom = entryStart(r, next), nextTo = nextFrom + entryLength(r, next);
+    // The entry playing (its notes, the chord's all of them).
+    const int sounding = seqPlaying[channel];
+    const int nowFrom = sounding >= 0 ? entryStart(r, static_cast<uint8_t>(sounding)) : -1;
+    const int nowTo = sounding >= 0 ? nowFrom + entryLength(r, static_cast<uint8_t>(sounding)) : -1;
     const bool playing = P().isPlaying() && seq;
 
     const int gx = ex + 24, gw = ew - 48, cellGap = 8;
@@ -3206,7 +3221,7 @@ void Ui::drawNotes(Canvas& c, int ex, int ew, int h)
             c.rect(px - cellGap - 2, top + cellH / 2 - 3, cellGap + 4, 6, kAccent, 3);
         if (here)
             c.rect(px - 3, top - 3, cw + 6, cellH + 6, kAccent, 12, editing ? 255 : 170);
-        else if (playing && inside && i >= nextFrom && i < nextTo)
+        else if (playing && inside && i >= nowFrom && i < nowTo)
             c.rect(px - 3, top - 3, cw + 6, cellH + 6, kPulse, 12, 160);
         c.rect(px, top, cw, cellH, inside ? kStep : kBg, 10);
         if (!inside)
