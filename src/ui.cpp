@@ -2411,7 +2411,7 @@ void Ui::heatStop(bool restore)
     E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
 }
 
-// Fill + left / right: the higher octaves, Heat's range without the rest.
+// Fill + up / down: the higher octaves, Heat's range without the rest.
 void Ui::liftRange(int d)
 {
     if (!rangeSaved)
@@ -2519,8 +2519,8 @@ void Ui::performRelease(Button b)
     }
 }
 
-// While X, Y or Z is held the D-pad plays it: Fill's amount (up / down)
-// and range (left / right); Freeze's slide (left / right) and octaves on
+// While X, Y or Z is held the D-pad plays it: Fill's amount (left / right)
+// and range (up / down); Freeze's slide (left / right) and octaves on
 // top (up / down); Heat or Cool (up / down).
 bool Ui::performDir(Button b, bool repeat)
 {
@@ -2545,7 +2545,8 @@ bool Ui::performDir(Button b, bool repeat)
     }
     if (held[static_cast<int>(Button::x)])
     {
-        if (!horizontal)
+        // Left / right: how many pulses; up / down: the range (octaves).
+        if (horizontal)
         {
             fillAmount = fillAmount + d < 1 ? 1 : (fillAmount + d > 16 ? 16 : fillAmount + d);
             E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
@@ -3691,7 +3692,7 @@ void Ui::drawHelp(Canvas& c)
          {{"B + up / down", "more / fewer pulses"},
           {"B + left / right", "rotate the rhythm"},
           {"C + pad", "key: ^IV  >V  vbVII  <vi"},
-          {"X", "fill: up / down pulses, l / r range"},
+          {"X", "fill: l / r pulses, up / down range"},
           {"Y", "freeze: l / r slide, up / down octaves"},
           {"Z", "heat; down: cool, up: heat"},
           {"", "Changes land at the launch point"}}},
@@ -3756,7 +3757,7 @@ void Ui::drawFooter(Canvas& c)
     if (held[static_cast<int>(Button::y)] && E().isFrozen())
         playing = "Freeze: left / right slides toward the next notes, up / down adds octaves on top";
     else if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
-        playing = "Fill: up / down more or fewer pulses, left / right the range (higher octaves)";
+        playing = "Fill: left / right more or fewer pulses, up / down the range (higher octaves)";
     else if (heating)
         playing = heatDir > 0 ? "Heat builds: louder, shorter, wider, busier. Down: cool instead"
                               : "Cool builds: softer, longer, narrower, sparser. Up: heat instead";

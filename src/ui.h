@@ -145,7 +145,7 @@ class Ui
     } cool[8];         // each channel's, before the heat
     void heatTick(bool force = false);
 
-    // Fill (X) + left / right: the channels' range lifted 0-3 octaves while
+    // Fill (X) + up / down: the channels' range lifted 0-3 octaves while
     // X is held, from each channel's own (rangeBase).
     int rangeLift = 0;
     bool rangeSaved = false;
