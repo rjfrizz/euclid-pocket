@@ -173,6 +173,11 @@ holding Select, L1 / R1 picks the scope and the D-pad launches a scene for
 just those channels (a new melody over the same bed, or new harmony under
 the same melody); Home brings everything back.
 
+**Chord** (a channel's settings, and the Chord lane): Single, Triad, 7th,
+9th, Sus2, Sus4, Power, Quartal, and the two-note dyads: **Dyad 3rd, 4th,
+9th, 11th**, the note and one more that many steps up the scale, so the
+interval follows the key (a major third on C in C major, a minor one on D).
+
 **Voice lead** (a channel's settings, under Spread): each chord is voiced
 nearest the one before. The bass (the chord's lowest note) stays where the
 channel put it; the upper voices keep their notes but move by octaves to
