@@ -138,7 +138,8 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Y held | S | **Freeze**: everything holds, notes ringing (at the loudness it had); left / right slides them toward the next notes, up / down adds octaves on top (each held note an octave or two up, softer); let go to carry on (while playing) |
 | Z held | D | **Heat**: builds over 4 bars: every channel louder, shorter (gate), wider (range) and busier (pulses). **Down: Cool** instead: softer, longer, narrower and sparser (fewer notes, by chance); up: back to Heat. Let go and it's back as it was |
 | L1 / R1 | Q / E | previous / next channel |
-| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets |
+| L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets (L2 tapped) |
+| L2 held | 1 held | **Stack**: changes wait, and land together at the launch point when L2 is let go |
 | Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
 | Select + A | Tab + Z | back home from a scene |
 | Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + D-pad and Select + B act on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
@@ -146,6 +147,17 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 | Select (tap) | Tab | **help**: every shortcut on one screen (any button closes it) |
+
+**Stack** (hold L2): make several changes and they wait, then land on the
+same beat when you let go of L2 (at the next launch point): start a
+progression (C, or a key change with C + the D-pad), put the melody into
+dyads, mute the bed (B, or Select + B for a role), change pulses (B + the
+D-pad), the key, any channel setting. The footer lists what's stacked, and
+the channels in it have amber numbers; a rhythm change previews in its
+strip. Let go without changing anything and L2 is a page back, as ever.
+Sounds, the mixer and the Synth page still change at once; scenes, sets
+and projects launch on their own (let go of L2 first). Fill, Freeze and
+Heat are played live, so they aren't stacked.
 
 **Groove** (a channel's settings, after Division; the list scrolls):
 **Swing** (every second step later, up to 75%), **Lay back** (every step a

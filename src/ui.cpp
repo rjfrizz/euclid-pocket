@@ -338,7 +338,7 @@ const Row kGlobalRows[] = {
     {"Prog", [](Ui& u) { return u.progressionIndex(); },
      [](Ui& u, int v) {
          u.progressionIndex() = v;
-         if (E().isProgressing())
+         if (E().isProgressing() && !u.stackDefer("progression", [v] { E().queueProgression(&progAt(v)); }))
              E().queueProgression(&progAt(v));
      },
      [](Ui&, int v, char* o, size_t n) {
@@ -1336,6 +1336,8 @@ void Ui::saveSlot(int slot)
 
 void Ui::loadSlot(int slot)
 {
+    if (stackRefuses())
+        return;
     heatStop(false);
     if (!library::loadSlot(slot))
     {
@@ -1392,6 +1394,8 @@ void Ui::saveProject(bool asNew)
 
 void Ui::openProject(const std::string& name)
 {
+    if (stackRefuses())
+        return;
     heatStop(false);
     {
         std::ofstream c(fs::path(dir) / "sets" / "current.pocket");
@@ -1413,6 +1417,8 @@ void Ui::openProject(const std::string& name)
 
 void Ui::newProject()
 {
+    if (stackRefuses())
+        return;
     heatStop(false);
     {
         std::ofstream c(fs::path(dir) / "sets" / "current.pocket");
@@ -1428,6 +1434,8 @@ void Ui::newProject()
 
 void Ui::scene(int s, bool save)
 {
+    if (!save && stackRefuses())
+        return;
     if (!save)
         heatStop(false);
     const char letter = static_cast<char>('A' + s);
@@ -1603,13 +1611,13 @@ void Ui::muteScope()
     }
     bool allMuted = true;
     for (int ch = 0; ch < kChannels; ch++)
-        if ((m >> ch) & 1 && !E().getLiveExpression(ch).muted)
+        if ((m >> ch) & 1 && !(stacking ? mutedShown(ch) : E().getLiveExpression(ch).muted))
             allMuted = false;
     for (int ch = 0; ch < kChannels; ch++)
         if ((m >> ch) & 1)
-            E().setMutedAtLaunch(ch, !allMuted);
+            setMute(ch, !allMuted, true);
     say(std::string(kScopeNames[sceneScope]) + (allMuted ? " back in" : " out") +
-        (P().isPlaying() ? " at the launch point" : ""));
+        (stacking ? " (stacked)" : P().isPlaying() ? " at the launch point" : ""));
 }
 
 // A + B on the Role row: the channel set up for its role (its rhythm at the
@@ -1763,8 +1771,129 @@ void Ui::setUpRole(int ch)
         (P().isPlaying() ? ", the rhythm at the launch point" : ""));
 }
 
+// Stack: L2 held. Immediate edits go off, so every edit waits in the
+// engine's staged layer; mutes and progressions wait here. Let go and all
+// of it is committed together, to land on the next launch point.
+void Ui::stackBegin()
+{
+    stacking = true;
+    stackUsed = false;
+    stackActions.clear();
+    for (int8_t& m : stackMute)
+        m = -1;
+    E().setImmediate(false);
+}
+
+void Ui::stackEnd()
+{
+    stacking = false;
+    E().setImmediate(true);
+    bool mutes = false;
+    for (int8_t m : stackMute)
+        mutes = mutes || m >= 0;
+    if (!E().hasAnyStagedChange() && stackActions.empty() && !mutes)
+    {
+        // Nothing stacked: a tap, so the previous page (as L2 always did).
+        if (!stackUsed && !held[static_cast<int>(Button::a)])
+        {
+            page = (page + kPages - 1) % kPages;
+            snapModRow();
+        }
+        return;
+    }
+    const std::string what = stackSummary();
+    // All under the audio lock, so no launch point falls between them.
+    P().lock();
+    E().commitAll();
+    for (int ch = 0; ch < kChannels; ch++)
+        if (stackMute[ch] >= 0)
+            E().setMutedAtLaunch(ch, stackMute[ch] != 0);
+    auto actions = std::move(stackActions);
+    stackActions.clear();
+    for (auto& a : actions)
+        a.second();
+    P().unlock();
+    for (int8_t& m : stackMute)
+        m = -1;
+    say((P().isPlaying() ? "Stack lands at the launch point: " : "Stack: ") + what);
+}
+
+bool Ui::stackDefer(const std::string& what, std::function<void()> f)
+{
+    if (!stacking)
+        return false;
+    stackActions.emplace_back(what, std::move(f));
+    say("Stacked: " + what);
+    return true;
+}
+
+bool Ui::stackRefuses()
+{
+    if (!stacking)
+        return false;
+    say("Scenes, sets and projects launch on their own: let go of L2 first");
+    return true;
+}
+
+bool Ui::mutedShown(int ch) const
+{
+    return stacking && stackMute[ch] >= 0 ? stackMute[ch] != 0 : E().getExpression(ch).muted;
+}
+
+void Ui::setMute(int ch, bool muted, bool atLaunch)
+{
+    if (stacking)
+    {
+        // Back to how it is: out of the stack.
+        stackMute[ch] = muted == E().getExpression(ch).muted ? -1 : (muted ? 1 : 0);
+        return;
+    }
+    if (atLaunch)
+        E().setMutedAtLaunch(ch, muted);
+    else
+        E().setMuted(ch, muted);
+}
+
+bool Ui::inStack(int ch) const
+{
+    return stacking && (stackMute[ch] >= 0 || E().hasStagedChange(ch));
+}
+
+// What's stacked: "ch 1 3  +  key D Dorian  +  mute 2  +  progression".
+std::string Ui::stackSummary() const
+{
+    std::string s, chans, mutes, unmutes;
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        const std::string n = " " + std::to_string(ch + 1);
+        if (E().hasStagedChange(ch))
+            chans += n;
+        if (stackMute[ch] == 1)
+            mutes += n;
+        else if (stackMute[ch] == 0)
+            unmutes += n;
+    }
+    auto add = [&](const std::string& t) { s += (s.empty() ? "" : "  +  ") + t; };
+    if (!chans.empty())
+        add("ch" + chans);
+    if (E().hasStagedGlobalKey())
+    {
+        const Key k = E().getGlobalKey();
+        add(std::string("key ") + rootName(k.root) + " " + scaleName(k.scale));
+    }
+    if (!mutes.empty())
+        add("mute" + mutes);
+    if (!unmutes.empty())
+        add("unmute" + unmutes);
+    for (const auto& a : stackActions)
+        add(a.first);
+    return s;
+}
+
 void Ui::home(bool keep)
 {
+    if (stackRefuses())
+        return;
     if (!keep)
         heatStop(false);
     if (keep)
@@ -1799,6 +1928,14 @@ void Ui::press(Button b)
         selectTapped = true; // unless another button comes while it's held
     else
         selectTapped = false;
+    // L2 held: a stack. A tap still pages back (on release).
+    if (b == Button::l2)
+    {
+        stackBegin();
+        return;
+    }
+    if (stacking)
+        stackUsed = true;
     if (b == Button::a && page == 5)
         setsArmed = true; // loads or launches on release, unless B saves first
     act(b, false);
@@ -1820,12 +1957,17 @@ void Ui::release(Button b)
         helpOpen = true;
         return;
     }
+    if (b == Button::l2)
+    {
+        stackEnd();
+        return;
+    }
     performRelease(b);
     if (b == Button::b && bArmed)
     {
         bArmed = false;
         if (!bUsed)
-            E().setMuted(channel, !E().getExpression(channel).muted);
+            setMute(channel, !mutedShown(channel), false);
     }
     if (b == Button::c && cArmed)
     {
@@ -1972,6 +2114,9 @@ void Ui::setsAction(bool save)
 
 void Ui::startProgression(int index, bool trimmed)
 {
+    if (stackDefer(isOneShot(index) ? "key change" : "progression",
+                   [this, index, trimmed] { startProgression(index, trimmed); }))
+        return;
     // A key change from the compass leaves out its opening chord (the key
     // it starts in, already playing), so it moves from the launch point.
     static Progression quick;
@@ -1996,6 +2141,8 @@ void Ui::startProgression(int index, bool trimmed)
 
 void Ui::toggleProgression()
 {
+    if (stackDefer(E().isProgressing() ? "progression off" : "progression", [this] { toggleProgression(); }))
+        return;
     if (E().isProgressing())
     {
         E().stopProgression();
@@ -2295,7 +2442,7 @@ void Ui::act(Button b, bool repeat)
                 break;
             }
             if (editing)
-                E().setMuted(channel, !E().getExpression(channel).muted);
+                setMute(channel, !mutedShown(channel), false);
             else
             {
                 bArmed = true; // mutes on release, unless the D-pad edits the rhythm
@@ -2896,7 +3043,7 @@ void Ui::drawChannels(Canvas& c)
         // A rhythm change waiting for the launch point (B + the D-pad, the
         // Steps, Pulses or Rotate rows): shown beside what's playing.
         Rhythm next = E().getRhythm(ch);
-        const bool preview = P().isPlaying() && E().hasPendingChange(ch) &&
+        const bool preview = P().isPlaying() && (E().hasPendingChange(ch) || inStack(ch)) &&
                              (next.steps != r.steps || next.pulses != r.pulses || next.rotation != r.rotation ||
                               next.forceOn != r.forceOn || next.forceOff != r.forceOff);
         // Fill held: the extra pulses it's playing.
@@ -2916,7 +3063,8 @@ void Ui::drawChannels(Canvas& c)
         const uint32_t ink = !x.enabled ? kDim : (x.muted ? kMuted : kText);
 
         snprintf(buf, sizeof(buf), "%d", ch + 1);
-        label(c, kMargin + 28, cy, buf, here ? kAccent : kDim, kRowText, Weight::bold, Align::center);
+        label(c, kMargin + 28, cy, buf, inStack(ch) ? kPulse : (here ? kAccent : kDim), kRowText, Weight::bold,
+              Align::center);
         const char* name = E().getNameShown(ch);
         if (!name)
             name = x.output == ChannelOutput::sampler ? P().sound().presetName(x.instrument)
@@ -3722,13 +3870,14 @@ void Ui::drawHelp(Canvas& c)
           {"A  /  A + B  Sets", "load or launch / save here"},
           {"Select + Y", "button test"}}},
         {"Shift the music (hold)",
-         7,
+         8,
          {{"B + up / down", "more / fewer pulses"},
           {"B + left / right", "rotate the rhythm"},
           {"C + pad", "key: ^IV  >V  vbVII  <vi"},
           {"X", "fill: l / r pulses, up / down range"},
           {"Y", "freeze: l / r slide, up / down octaves"},
           {"Z", "heat; down: cool, up: heat"},
+          {"L2 (hold)", "stack: changes land together"},
           {"", "Changes land at the launch point"}}},
         {"Scenes and roles",
          6,
@@ -3784,6 +3933,18 @@ void Ui::drawFooter(Canvas& c)
         snprintf(buf, sizeof(buf), "%s -> %s", lastRaw.empty() ? "press a button" : lastRaw.c_str(),
                  names[static_cast<int>(lastButton)]);
         label(c, kMargin + 8, cy, buf, kAccent, kBody);
+        return;
+    }
+    // L2 held: what's stacked so far.
+    if (stacking)
+    {
+        const std::string what = stackSummary();
+        char buf[256];
+        snprintf(buf, sizeof(buf), "Stack: %s", what.empty() ? "make changes, then let go of L2: they land together"
+                                                             : (what + "   (let go of L2 to launch)").c_str());
+        const int size = c.textWidth(buf, 22) > kWidth - 2 * kMargin - 16 ? 17 : 22;
+        fit(c, buf, kWidth - 2 * kMargin - 16, size);
+        label(c, kMargin + 8, cy, buf, kPulse, size, Weight::bold);
         return;
     }
     // A performance button held: what the D-pad does with it.

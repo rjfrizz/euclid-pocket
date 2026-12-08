@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <string>
+#include <functional>
 #include <vector>
 
 // The screen and the buttons, with no platform code: the SDL front end turns
@@ -157,6 +158,26 @@ class Ui
     // release (mute; progression on / off). B + up / down: the channel's
     // pulses, + left / right: its rotation. C + the D-pad: a key change to a
     // neighbouring key (up IV, right V, down bVII, left vi).
+    // Stack (L2 held): edits, mutes and progressions wait, and land
+    // together on the next launch point when L2 is let go.
+    bool stacking = false, stackUsed = false;
+    int8_t stackMute[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; // -1 unchanged, else muted
+    std::vector<std::pair<std::string, std::function<void()>>> stackActions;
+    void stackBegin();
+    void stackEnd();
+  public:
+    // While stacking: keeps f for the landing (labelled what) and says so.
+    bool stackDefer(const std::string& what, std::function<void()> f);
+    bool isStacking() const { return stacking; }
+    int pageIndex() const { return page; }
+
+  private:
+    // While stacking: says scenes, sets and projects aren't stacked.
+    bool stackRefuses();
+    bool inStack(int ch) const;
+    std::string stackSummary() const;
+    bool mutedShown(int ch) const; // with a stacked mute
+    void setMute(int ch, bool muted, bool atLaunch);
     bool bArmed = false, bUsed = false;
     bool cArmed = false, cUsed = false;
     bool shortcutDir(Button b, bool repeat);
