@@ -151,6 +151,8 @@ class Ui
     int rangeLift = 0;
     bool rangeSaved = false;
     uint8_t rangeBase[8];
+    int8_t transposeBase[8];
+    void liftSeq(); // SEQ channels: lifted an octave a step instead (they've no range)
     void liftRange(int d);
     void dropRange();
 

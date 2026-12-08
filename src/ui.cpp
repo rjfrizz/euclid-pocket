@@ -2577,10 +2577,14 @@ void Ui::liftRange(int d)
     if (!rangeSaved)
     {
         for (int ch = 0; ch < kChannels; ch++)
+        {
             rangeBase[ch] = heating ? cool[ch].range : E().getExpression(ch).range;
+            transposeBase[ch] = E().getExpression(ch).transpose;
+        }
         rangeSaved = true;
     }
     rangeLift = rangeLift + d < 0 ? 0 : (rangeLift + d > 3 ? 3 : rangeLift + d);
+    liftSeq();
     if (heating)
     {
         heatTick(true);
@@ -2598,12 +2602,33 @@ void Ui::liftRange(int d)
     }
 }
 
+// SEQ plays its own notes, so a range doesn't widen it: it goes up an
+// octave a step of the lift instead (as far as Transpose goes, +2).
+void Ui::liftSeq()
+{
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        if (E().getRhythm(ch).mode != NoteMode::seq)
+            continue;
+        Expression x = E().getExpression(ch);
+        int t = transposeBase[ch] + 12 * rangeLift;
+        while (t > kMaxTranspose)
+            t -= 12;
+        if (x.transpose != t)
+        {
+            x.transpose = static_cast<int8_t>(t);
+            E().setExpression(ch, x);
+        }
+    }
+}
+
 // X let go: the range back as it was.
 void Ui::dropRange()
 {
     if (!rangeSaved)
         return;
     rangeLift = 0;
+    liftSeq(); // SEQ channels back to their own transpose
     rangeSaved = false;
     if (heating)
     {

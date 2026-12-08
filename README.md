@@ -134,7 +134,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | B held + left / right | X + arrows | rotate the channel's rhythm |
 | C | C | progression on/off (the Prog row's), at the launch point (on letting go) |
 | C held + D-pad | C + arrows | a key change to a neighbour: up the IV (gospel), right the V (Lydian), down the bVII, left the vi (drift); lands two or three bars after the launch point and stays |
-| X held | A | **Fill**: more pulses on every channel; left / right for how many (+1 to +16), up / down lifts the range (the higher octaves, up to +3) |
+| X held | A | **Fill**: more pulses on every channel; left / right for how many (+1 to +16), up / down lifts the range (the higher octaves, up to +3; SEQ channels, which play their own notes, go up an octave a step instead, up to +2) |
 | Y held | S | **Freeze**: everything holds, notes ringing (at the loudness it had); left / right slides them toward the next notes, up / down adds octaves on top (each held note an octave or two up, softer); let go to carry on (while playing) |
 | Z held | D | **Heat**: builds over 4 bars: every channel louder, shorter (gate), wider (range) and busier (pulses). **Down: Cool** instead: softer, longer, narrower and sparser (fewer notes, by chance); up: back to Heat. Let go and it's back as it was |
 | L1 / R1 | Q / E | previous / next channel |
