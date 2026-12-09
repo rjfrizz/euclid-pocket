@@ -37,6 +37,9 @@ class Player
     // as its own count: not moving while Freeze holds the clock), for the
     // screen's count to the next launch point.
     uint32_t launchPosition() const { return launchPos; }
+    // Micro-steps since play (as the launch position, but not wrapping at
+    // 4 bars): for a move coming back some bars later.
+    uint32_t playPosition() const { return playPos; }
 
     // Frames rendered since init: during render(), the sample the engine is at.
     uint64_t frame() const { return framePos; }
@@ -73,6 +76,7 @@ class Player
     uint64_t blockNs = 0;     // when the block started
     uint32_t microSteps = 0;  // since Play, for the clock
     std::atomic<uint32_t> launchPos{0};
+    std::atomic<uint32_t> playPos{0};
     bool sendClock = false;
     bool startPending = false;
     std::atomic<float> lastPeak{0};

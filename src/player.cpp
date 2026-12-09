@@ -202,6 +202,7 @@ void Player::play()
     samplesToNext = 0;
     microSteps = 0;
     launchPos = 0;
+    playPos = 0;
     startPending = true;
     euclidEngine.start();
     playing = true;
@@ -267,7 +268,10 @@ void Player::render(float* out, int frames)
             const bool moves = !(euclidEngine.isFrozen() && euclidEngine.isClockHeld());
             euclidEngine.onMicroStep();
             if (moves)
+            {
                 launchPos = (launchPos + 1) % (euclid::kMicroStepsPerBar * 4);
+                playPos = playPos + 1;
+            }
             samplesToNext += perMicro;
         }
         int n = frames - done;

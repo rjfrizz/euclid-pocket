@@ -142,6 +142,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | L2 held | 1 held | **Stack**: changes wait, and land together at the launch point when L2 is let go |
 | Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
 | Select + A | Tab + Z | back home from a scene |
+| L2 + Select + D-pad | 1 + Tab + arrows | a move (A up, B right, C down, D left) into the stack |
 | Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + D-pad and Select + B act on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
 | Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone). With no role picked, it first brings back a role the last Select + B took out |
 | Start | Return | play / stop |
@@ -158,6 +159,20 @@ strip. Let go without changing anything and L2 is a page back, as ever.
 Sounds, the mixer and the Synth page still change at once; scenes, sets
 and projects launch on their own (let go of L2 first). Fill, Freeze and
 Heat are played live, so they aren't stacked.
+
+**Moves** (the Sets page, under the set slots): a stack kept to play again
+over any scene. Launch a stack you like, then **A + B** on a Move tile keeps
+it. What it changed is kept as changes, so it does the same thing to
+different music: amounts relative (pulses +2, octave up, key up a 4th),
+choices as they were (chord Dyad 3rd, mode, mutes, a progression), and
+channels by their role where they have one (the Melody, the Bed), so a
+move finds them in any set. **A + left / right** on the tile sets when it
+comes back: it stays, or after 1, 2, 4 or 8 bars, when what it changed goes
+back on the launch point (each setting only if it's still as the move left
+it). Play one with **L2 + Select + the D-pad** (up A, right B, down C, left
+D), on its own or with whatever else is in the stack, or with A on its
+tile. Moves are the project's: saved with it (and between runs), not with a
+set slot; the Tracker doesn't have them.
 
 **Groove** (a channel's settings, after Division; the list scrolls):
 **Swing** (every second step later, up to 75%), **Lay back** (every step a

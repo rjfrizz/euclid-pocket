@@ -32,6 +32,49 @@ enum class Button : uint8_t
     count
 };
 
+// A move: a stack saved to play again over any scene (A + B on a Move tile
+// keeps the last stack; L2 + Select + the D-pad plays one). Amounts are
+// kept as changes (pulses +2, key up a fourth), choices as values (Dyad
+// 3rd, muted), and channels by role where they have one.
+constexpr int kMoves = 4;
+constexpr int kMoveFields = 21;
+struct MoveChange
+{
+    uint8_t role = 0; // 1-4: every channel with this role; 0: channel ch
+    uint8_t ch = 0;
+    uint8_t field = 0;
+    bool rel = false; // value is a change, not a value
+    int16_t value = 0;
+};
+struct Move
+{
+    bool used = false;
+    uint8_t bars = 0; // back after this many bars; 0: it stays
+    std::vector<MoveChange> changes;
+    int8_t keyShift = 0;  // the key moved this many semitones
+    int8_t keyScale = -1; // and to this scale (-1: as it is)
+    int16_t progStart = -1; // a progression started (its index), or
+    bool progTrimmed = false;
+    bool progOff = false;   // the one playing stopped
+};
+// What a played move changed, to put back when its bars are up (each only
+// if it's still as the move left it).
+struct MoveUndo
+{
+    uint8_t ch, field;
+    int16_t before, after;
+};
+struct MoveReturn
+{
+    char letter = 'A';
+    uint8_t bars = 0;
+    uint32_t landAt = 0, dueAt = 0; // launch positions: when it lands, when it's back
+    std::vector<MoveUndo> undo;
+    bool key = false;
+    uint8_t rootBefore = 0, scaleBefore = 0, rootAfter = 0, scaleAfter = 0;
+    bool prog = false; // it started a progression: stop it
+};
+
 enum class Weight : uint8_t
 {
     regular,
@@ -180,6 +223,30 @@ class Ui
     std::string stackSummary() const;
     bool mutedShown(int ch) const; // with a stacked mute
     void setMute(int ch, bool muted, bool atLaunch);
+    // Moves (see Move).
+    Move moves[kMoves];
+    Move lastStack;               // the last stack launched, as a move
+    int16_t stackBefore[8][kMoveFields];
+    uint8_t stackRoot = 0, stackScale = 0;
+    int16_t stackProgStart = -1;  // the stack's progression, for its move
+    bool stackProgTrimmed = false, stackProgOff = false;
+    std::vector<MoveReturn> stackReturns; // moves played in this stack, coming back
+    std::vector<MoveReturn> returns;      // moves landed, coming back
+    int moveField(int ch, int f) const;
+    void setMoveField(int ch, int f, int v);
+    void recordStack();
+    void returnTick();
+    void applyReturn(const MoveReturn& r);
+    std::string moveItem(const MoveChange& m) const;
+
+  public:
+    void playMove(int slot);
+    void saveMove(int slot);
+    std::vector<std::string> moveSummary(int slot) const;
+    Move& move(int slot) { return moves[slot & 3]; }
+    void clearMoves();
+
+  private:
     bool bArmed = false, bUsed = false;
     bool cArmed = false, cUsed = false;
     bool shortcutDir(Button b, bool repeat);

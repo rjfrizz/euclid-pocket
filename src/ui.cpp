@@ -952,6 +952,8 @@ struct Config
     std::string project;
     int roles[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int scope = -1;
+    bool hasMoves = false; // a project's (pocket.cfg, current.pocket); not a slot's
+    Move moves[kMoves];
     Config()
     {
         for (int& p : parts)
@@ -965,6 +967,9 @@ std::string restOf(std::istringstream& l)
     std::getline(l >> std::ws, r);
     return r;
 }
+
+Move parseMove(std::istringstream& l);
+std::string formatMove(const Move& m);
 
 Config readConfig(const fs::path& path)
 {
@@ -1047,12 +1052,30 @@ Config readConfig(const fs::path& path)
             l >> c.fill;
         else if (k == "project")
             c.project = restOf(l);
+        else if (k == "moves")
+            c.hasMoves = true;
+        else if (k == "move")
+        {
+            int slot = -1, bars = 0;
+            l >> slot >> bars;
+            if (!l || slot < 0 || slot >= kMoves)
+                continue;
+            c.moves[slot] = parseMove(l);
+            c.moves[slot].bars = static_cast<uint8_t>(bars < 0 ? 0 : (bars > 8 ? 8 : bars));
+        }
     }
     return c;
 }
 
-void writeConfig(Ui& u, std::ostream& c)
+void writeConfig(Ui& u, std::ostream& c, bool moves = true)
 {
+    if (moves)
+    {
+        c << "moves " << kMoves << "\n";
+        for (int i = 0; i < kMoves; i++)
+            if (u.move(i).used)
+                c << "move " << i << " " << static_cast<int>(u.move(i).bars) << formatMove(u.move(i)) << "\n";
+    }
     Sound& snd = P().sound();
     c << "tempo " << P().getTempo() << "\n";
     c << "font " << (u.fontFile() > 0 ? u.fontName(u.fontFile()) : "-") << "\n";
@@ -1106,6 +1129,9 @@ void applyHarmony(const Config& c)
 void applyConfig(Ui& u, const Config& c)
 {
     applyHarmony(c);
+    if (c.hasMoves)
+        for (int i = 0; i < kMoves; i++)
+            u.move(i) = c.moves[i];
     for (int ch = 0; ch < kChannels; ch++)
         if (c.roles[ch] >= 0 && c.roles[ch] <= 4)
             u.role(ch) = static_cast<uint8_t>(c.roles[ch]);
@@ -1329,7 +1355,7 @@ void Ui::saveSlot(int slot)
         return;
     }
     std::ofstream c(library::slotPath(slot, ".pocket"));
-    writeConfig(*this, c);
+    writeConfig(*this, c, false); // moves are the project's, not a set's
     scanFiles();
     say("Saved set " + std::to_string(slot) + ", with its scenes");
 }
@@ -1407,6 +1433,7 @@ void Ui::openProject(const std::string& name)
         return;
     }
     std::error_code ec;
+    clearMoves(); // the project's own, if it has any
     if (fs::exists(fs::path(dir) / "sets" / "current.pocket", ec))
         applyConfig(*this, readConfig(fs::path(dir) / "sets" / "current.pocket"));
     project = name;
@@ -1425,6 +1452,7 @@ void Ui::newProject()
         writeConfig(*this, c);
     }
     library::newProject();
+    clearMoves();
     project.clear();
     scanFiles();
     setIndex = -1;
@@ -1805,13 +1833,25 @@ void Ui::stackBegin()
     stacking = true;
     stackUsed = false;
     stackActions.clear();
+    stackReturns.clear();
     for (int8_t& m : stackMute)
         m = -1;
+    stackProgStart = -1;
+    stackProgTrimmed = stackProgOff = false;
+    for (int ch = 0; ch < kChannels; ch++)
+        for (int f = 0; f < kMoveFields; f++)
+            stackBefore[ch][f] = static_cast<int16_t>(moveField(ch, f));
+    const Key k = E().getGlobalKey();
+    stackRoot = k.root;
+    stackScale = k.scale;
     E().setImmediate(false);
 }
 
 void Ui::stackEnd()
 {
+    // Kept as a move (its changes, before they're committed), while the
+    // mutes still show.
+    recordStack();
     stacking = false;
     E().setImmediate(true);
     bool mutes = false;
@@ -1827,7 +1867,22 @@ void Ui::stackEnd()
         }
         return;
     }
+    stacking = true; // for the summary's mutes
     const std::string what = stackSummary();
+    stacking = false;
+    // When it lands: the moves in it come back their bars after that.
+    if (P().isPlaying())
+    {
+        const uint32_t span = launchToMicroSteps(E().getLaunch());
+        const uint32_t landAt = (P().playPosition() / span + 1) * span;
+        for (MoveReturn& r : stackReturns)
+        {
+            r.landAt = landAt;
+            r.dueAt = landAt + r.bars * 768u;
+            returns.push_back(r);
+        }
+    }
+    stackReturns.clear();
     // All under the audio lock, so no launch point falls between them.
     P().lock();
     E().commitAll();
@@ -1914,6 +1969,441 @@ std::string Ui::stackSummary() const
     for (const auto& a : stackActions)
         add(a.first);
     return s;
+}
+
+//------------------------------------------------------------------------------
+// Moves
+
+// What a move can change: a channel's settings, by name (as saved).
+enum MoveFieldId
+{
+    mfSteps, mfPulses, mfRotation, mfDivision, mfMode, mfOrder, mfOn, mfVelocity, mfGate, mfChance, mfOctave,
+    mfRange, mfTranspose, mfChord, mfChordChance, mfSpread, mfVoiceLead, mfSwing, mfLayBack, mfGhosts, mfMute
+};
+struct MoveFieldInfo
+{
+    const char* name; // as saved, and shown
+    bool rel;         // an amount (kept as a change) or a choice (a value)
+    int lo, hi;
+};
+const MoveFieldInfo kMoveFieldInfo[kMoveFields] = {
+    {"steps", true, 1, kMaxSteps},
+    {"pulses", true, 0, kMaxSteps},
+    {"rotate", true, 0, kMaxSteps - 1},
+    {"division", false, 0, static_cast<int>(Division::count) - 1},
+    {"mode", false, 0, static_cast<int>(NoteMode::count) - 1},
+    {"order", false, 0, static_cast<int>(NoteDirection::count) - 1},
+    {"on", false, 0, 1},
+    {"velocity", true, 1, 127},
+    {"gate", true, 1, kGateLegato},
+    {"chance", true, 0, 100},
+    {"octave", true, 0, 8},
+    {"range", true, 1, 4},
+    {"transpose", true, -kMaxTranspose, kMaxTranspose},
+    {"chord", false, 0, static_cast<int>(ChordType::count) - 1},
+    {"chord%", true, 0, 100},
+    {"spread", true, 0, kMaxSpread},
+    {"voicelead", false, 0, 1},
+    {"swing", true, 0, 7},
+    {"layback", true, 0, 7},
+    {"ghosts", true, 0, 31},
+    {"mute", false, 0, 1},
+};
+
+int Ui::moveField(int ch, int f) const
+{
+    const Rhythm r = E().getRhythm(ch);
+    const Expression x = E().getExpression(ch);
+    switch (f)
+    {
+        case mfSteps: return r.steps;
+        case mfPulses: return r.pulses;
+        case mfRotation: return r.rotation;
+        case mfDivision: return static_cast<int>(r.division);
+        case mfMode: return static_cast<int>(r.mode);
+        case mfOrder: return static_cast<int>(r.direction);
+        case mfOn: return x.enabled ? 1 : 0;
+        case mfVelocity: return x.velocity;
+        case mfGate: return x.gate;
+        case mfChance: return x.probability;
+        case mfOctave: return x.octave;
+        case mfRange: return x.range;
+        case mfTranspose: return x.transpose;
+        case mfChord: return static_cast<int>(x.chord);
+        case mfChordChance: return x.chordChance;
+        case mfSpread: return x.chordSpread;
+        case mfVoiceLead: return x.voiceLead ? 1 : 0;
+        case mfSwing: return x.swing;
+        case mfLayBack: return x.layBack;
+        case mfGhosts: return x.ghostPulses;
+        case mfMute: return mutedShown(ch) ? 1 : 0;
+        default: return 0;
+    }
+}
+
+void Ui::setMoveField(int ch, int f, int v)
+{
+    const MoveFieldInfo& in = kMoveFieldInfo[f];
+    v = v < in.lo ? in.lo : (v > in.hi ? in.hi : v);
+    const Rhythm r = E().getRhythm(ch);
+    switch (f)
+    {
+        case mfSteps: E().setSteps(ch, static_cast<uint8_t>(v)); return;
+        case mfPulses: E().setPulses(ch, static_cast<uint8_t>(v > r.steps ? r.steps : v)); return;
+        case mfRotation: E().setRotation(ch, static_cast<uint8_t>(r.steps ? v % r.steps : 0)); return;
+        case mfDivision: E().setDivision(ch, static_cast<Division>(v)); return;
+        case mfMode: E().setMode(ch, static_cast<NoteMode>(v)); return;
+        case mfOrder: E().setDirection(ch, static_cast<NoteDirection>(v)); return;
+        case mfOn: E().setEnabled(ch, v != 0); return;
+        case mfMute: setMute(ch, v != 0, true); return;
+        default: break;
+    }
+    Expression x = E().getExpression(ch);
+    switch (f)
+    {
+        case mfVelocity: x.velocity = static_cast<uint8_t>(v); break;
+        case mfGate: x.gate = static_cast<uint8_t>(v); break;
+        case mfChance: x.probability = static_cast<uint8_t>(v); break;
+        case mfOctave: x.octave = static_cast<uint8_t>(v); break;
+        case mfRange: x.range = static_cast<uint8_t>(v); break;
+        case mfTranspose: x.transpose = static_cast<int8_t>(v); break;
+        case mfChord: x.chord = static_cast<ChordType>(v); break;
+        case mfChordChance: x.chordChance = static_cast<uint8_t>(v); break;
+        case mfSpread: x.chordSpread = static_cast<uint8_t>(v); break;
+        case mfVoiceLead: x.voiceLead = v != 0; break;
+        case mfSwing: x.swing = static_cast<uint8_t>(v); break;
+        case mfLayBack: x.layBack = static_cast<uint8_t>(v); break;
+        case mfGhosts: x.ghostPulses = static_cast<uint8_t>(v); break;
+        default: return;
+    }
+    E().setExpression(ch, x);
+}
+
+// "Melody chord Dyad 3rd", "Bed out", "ch 2 pulses +2".
+std::string Ui::moveItem(const MoveChange& m) const
+{
+    std::string who = m.role ? kRoleNames[m.role] : "ch " + std::to_string(m.ch + 1);
+    const MoveFieldInfo& in = kMoveFieldInfo[m.field];
+    char v[48];
+    if (m.field == mfMute)
+        return who + (m.value ? " out" : " in");
+    if (m.field == mfOn)
+        return who + (m.value ? " on" : " off");
+    if (in.rel)
+        snprintf(v, sizeof(v), "%s %+d", in.name, m.value);
+    else if (m.field == mfChord)
+        snprintf(v, sizeof(v), "%s", chordTypeName(static_cast<ChordType>(m.value)));
+    else if (m.field == mfMode)
+        snprintf(v, sizeof(v), "%s", noteModeName(static_cast<NoteMode>(m.value)));
+    else if (m.field == mfDivision)
+        snprintf(v, sizeof(v), "%s", divisionName(static_cast<Division>(m.value)));
+    else if (m.field == mfOrder)
+        snprintf(v, sizeof(v), "order %s", laneValueName(LaneKind::order, static_cast<int8_t>(m.value)));
+    else if (m.field == mfVoiceLead)
+        snprintf(v, sizeof(v), "voice lead %s", m.value ? "on" : "off");
+    else
+        snprintf(v, sizeof(v), "%s %d", in.name, m.value);
+    return who + " " + v;
+}
+
+std::vector<std::string> Ui::moveSummary(int slot) const
+{
+    std::vector<std::string> out;
+    const Move& m = moves[slot & 3];
+    for (const MoveChange& c : m.changes)
+        out.push_back(moveItem(c));
+    if (m.keyShift || m.keyScale >= 0)
+    {
+        static const char* const steps[] = {"", "a half step", "a step", "a minor 3rd", "a 3rd", "a 4th", "a tritone"};
+        std::string k = "key";
+        if (m.keyShift)
+            k += std::string(m.keyShift > 0 ? " up " : " down ") + steps[m.keyShift > 0 ? m.keyShift : -m.keyShift];
+        if (m.keyScale >= 0)
+            k += std::string(" ") + scaleName(static_cast<uint8_t>(m.keyScale));
+        out.push_back(k);
+    }
+    if (m.progStart >= 0)
+        out.push_back(isOneShot(m.progStart) ? "key change" : "progression");
+    if (m.progOff)
+        out.push_back("progression off");
+    return out;
+}
+
+// The stack, as a move (when it's launched): each channel's settings
+// against how they were when L2 went down.
+void Ui::recordStack()
+{
+    Move m;
+    std::vector<MoveChange> byCh;
+    for (int ch = 0; ch < kChannels; ch++)
+        for (int f = 0; f < kMoveFields; f++)
+        {
+            const int before = stackBefore[ch][f], after = moveField(ch, f);
+            if (before == after)
+                continue;
+            MoveChange c;
+            c.ch = static_cast<uint8_t>(ch);
+            c.field = static_cast<uint8_t>(f);
+            c.rel = kMoveFieldInfo[f].rel;
+            c.value = static_cast<int16_t>(c.rel ? after - before : after);
+            byCh.push_back(c);
+        }
+    // By role, where every channel of the role that changed did the same;
+    // else by channel.
+    for (const MoveChange& c : byCh)
+    {
+        const int role = roles[c.ch];
+        bool same = role != 0;
+        for (const MoveChange& d : byCh)
+            if (role && roles[d.ch] == role && d.field == c.field && (d.value != c.value || d.rel != c.rel))
+                same = false;
+        MoveChange e = c;
+        if (same)
+        {
+            bool dup = false;
+            for (const MoveChange& k : m.changes)
+                dup = dup || (k.role == role && k.field == c.field);
+            if (dup)
+                continue;
+            e.role = static_cast<uint8_t>(role);
+        }
+        m.changes.push_back(e);
+    }
+    const Key k = E().getGlobalKey();
+    if (k.root != stackRoot)
+    {
+        int s = ((k.root - stackRoot) % 12 + 12) % 12;
+        m.keyShift = static_cast<int8_t>(s > 6 ? s - 12 : s);
+    }
+    if (k.scale != stackScale)
+        m.keyScale = static_cast<int8_t>(k.scale);
+    m.progStart = stackProgStart;
+    m.progTrimmed = stackProgTrimmed;
+    m.progOff = stackProgOff;
+    m.used = !m.changes.empty() || m.keyShift || m.keyScale >= 0 || m.progStart >= 0 || m.progOff;
+    if (m.used)
+        lastStack = m;
+}
+
+void Ui::saveMove(int slot)
+{
+    if (!lastStack.used)
+    {
+        say("Launch a stack first (hold L2, make changes, let go), then A + B here keeps it");
+        return;
+    }
+    const uint8_t bars = moves[slot].bars;
+    moves[slot] = lastStack;
+    moves[slot].bars = bars;
+    say(std::string("Move ") + static_cast<char>('A' + slot) + ": the last stack");
+}
+
+// A move into the stack (or, with no stack, as one of its own).
+void Ui::playMove(int slot)
+{
+    const Move& m = moves[slot & 3];
+    const char letter = static_cast<char>('A' + slot);
+    if (!m.used)
+    {
+        say(std::string("Move ") + letter + " is empty: A + B on its tile (Sets page) keeps the last stack");
+        return;
+    }
+    const bool own = !stacking;
+    if (own)
+        stackBegin();
+    MoveReturn ret;
+    ret.letter = letter;
+    ret.bars = m.bars;
+    bool missing = false;
+    for (const MoveChange& c : m.changes)
+    {
+        bool any = false;
+        for (int ch = 0; ch < kChannels; ch++)
+        {
+            if (c.role ? roles[ch] != c.role : ch != c.ch)
+                continue;
+            any = true;
+            const int before = moveField(ch, c.field);
+            setMoveField(ch, c.field, c.rel ? before + c.value : c.value);
+            const int after = moveField(ch, c.field);
+            if (after != before)
+                ret.undo.push_back({static_cast<uint8_t>(ch), c.field, static_cast<int16_t>(before),
+                                    static_cast<int16_t>(after)});
+        }
+        missing = missing || !any;
+    }
+    if (m.keyShift || m.keyScale >= 0)
+    {
+        Key k = E().getGlobalKey();
+        ret.key = true;
+        ret.rootBefore = k.root;
+        ret.scaleBefore = k.scale;
+        k.root = static_cast<uint8_t>((k.root + m.keyShift + 12) % 12);
+        if (m.keyScale >= 0)
+            k.scale = static_cast<uint8_t>(m.keyScale);
+        E().setGlobalKey(k);
+        ret.rootAfter = k.root;
+        ret.scaleAfter = k.scale;
+    }
+    if (m.progStart >= 0)
+    {
+        startProgression(m.progStart, m.progTrimmed);
+        ret.prog = true;
+    }
+    if (m.progOff)
+        stackDefer("progression off", [this] {
+            if (E().isProgressing())
+                toggleProgression();
+        });
+    if (m.bars && (!ret.undo.empty() || ret.key || ret.prog))
+        stackReturns.push_back(ret);
+    stackActions.emplace_back(std::string("move ") + letter, [] {});
+    say(std::string("Stacked: move ") + letter + (missing ? " (a role it names has no channel here)" : ""));
+    if (own)
+        stackEnd();
+}
+
+// Moves coming back: each sent half a launch span ahead of its time (well
+// clear of the launch point before it), to land on it; at once if playing
+// stops.
+void Ui::returnTick()
+{
+    if (returns.empty() || stacking)
+        return;
+    const bool playing = P().isPlaying();
+    const uint32_t span = launchToMicroSteps(E().getLaunch());
+    const uint32_t pos = P().playPosition();
+    for (size_t i = 0; i < returns.size();)
+        if (!playing || (pos > returns[i].landAt && pos + span / 2 >= returns[i].dueAt))
+        {
+            const MoveReturn r = returns[i];
+            returns.erase(returns.begin() + static_cast<long>(i));
+            applyReturn(r);
+        }
+        else
+            i++;
+}
+
+void Ui::applyReturn(const MoveReturn& r)
+{
+    P().lock();
+    E().setImmediate(false);
+    for (const MoveUndo& u : r.undo)
+        if (moveField(u.ch, u.field) == u.after)
+            setMoveField(u.ch, u.field, u.before);
+    if (r.key)
+    {
+        const Key k = E().getGlobalKey();
+        if (k.root == r.rootAfter && k.scale == r.scaleAfter)
+        {
+            Key b = k;
+            b.root = r.rootBefore;
+            b.scale = r.scaleBefore;
+            E().setGlobalKey(b);
+        }
+    }
+    if (r.prog && E().isProgressing())
+    {
+        if (P().isPlaying())
+            E().queueProgression(nullptr);
+        else
+            E().stopProgression();
+    }
+    E().commitAll();
+    E().setImmediate(true);
+    P().unlock();
+    say(std::string("Move ") + r.letter + " back" + (P().isPlaying() ? " at the launch point" : ""));
+}
+
+// A move as saved: "move SLOT BARS" and then its items,
+//   R3/chord/=/11  C5/pulses/+/-2  (by role 1-4, or channel 1-8)
+//   K/+/5  S/=/3   (the key moved, its scale)   P/start/INDEX/TRIMMED  P/off
+namespace
+{
+std::string formatMove(const Move& m)
+{
+    std::string s;
+    for (const MoveChange& c : m.changes)
+        s += std::string(" ") + (c.role ? "R" + std::to_string(c.role) : "C" + std::to_string(c.ch + 1)) + "/" +
+             kMoveFieldInfo[c.field].name + "/" + (c.rel ? "+" : "=") + "/" + std::to_string(c.value);
+    if (m.keyShift)
+        s += " K/+/" + std::to_string(m.keyShift);
+    if (m.keyScale >= 0)
+        s += " S/=/" + std::to_string(m.keyScale);
+    if (m.progStart >= 0)
+        s += " P/start/" + std::to_string(m.progStart) + "/" + (m.progTrimmed ? "1" : "0");
+    if (m.progOff)
+        s += " P/off";
+    return s;
+}
+
+Move parseMove(std::istringstream& l)
+{
+    Move m;
+    std::string item;
+    while (l >> item)
+    {
+        std::vector<std::string> p;
+        std::stringstream ss(item);
+        for (std::string part; std::getline(ss, part, '/');)
+            p.push_back(part);
+        auto num = [](const std::string& t, int& v) {
+            char* end = nullptr;
+            const long n = strtol(t.c_str(), &end, 10);
+            v = static_cast<int>(n);
+            return end && *end == 0 && !t.empty();
+        };
+        int v = 0;
+        if (p.size() == 4 && (p[0][0] == 'R' || p[0][0] == 'C'))
+        {
+            int who = 0;
+            int f = -1;
+            for (int i = 0; i < kMoveFields; i++)
+                if (p[1] == kMoveFieldInfo[i].name)
+                    f = i;
+            if (f < 0 || !num(p[0].substr(1), who) || !num(p[3], v))
+                continue;
+            MoveChange c;
+            if (p[0][0] == 'R')
+            {
+                if (who < 1 || who > 4)
+                    continue;
+                c.role = static_cast<uint8_t>(who);
+            }
+            else
+            {
+                if (who < 1 || who > kChannels)
+                    continue;
+                c.ch = static_cast<uint8_t>(who - 1);
+            }
+            c.field = static_cast<uint8_t>(f);
+            c.rel = p[2] == "+";
+            c.value = static_cast<int16_t>(v);
+            m.changes.push_back(c);
+        }
+        else if (p.size() == 3 && p[0] == "K" && num(p[2], v))
+            m.keyShift = static_cast<int8_t>(v);
+        else if (p.size() == 3 && p[0] == "S" && num(p[2], v) && v >= 0 && v <= MAX_SCALE)
+            m.keyScale = static_cast<int8_t>(v);
+        else if (p.size() == 4 && p[0] == "P" && p[1] == "start" && num(p[2], v) && v >= 0 && v < progCount())
+        {
+            m.progStart = static_cast<int16_t>(v);
+            m.progTrimmed = p[3] == "1";
+        }
+        else if (p.size() == 2 && p[0] == "P" && p[1] == "off")
+            m.progOff = true;
+    }
+    m.used = !m.changes.empty() || m.keyShift || m.keyScale >= 0 || m.progStart >= 0 || m.progOff;
+    return m;
+}
+} // namespace
+
+void Ui::clearMoves()
+{
+    for (Move& m : moves)
+        m = Move();
+    lastStack = Move();
+    returns.clear();
 }
 
 void Ui::home(bool keep)
@@ -2041,6 +2531,7 @@ void Ui::update(uint32_t ms)
     }
 
     heatTick();
+    returnTick();
 
     // Each channel's SEQ entry playing (for the Notes editor's ring).
     for (int ch = 0; ch < kChannels; ch++)
@@ -2121,7 +2612,14 @@ void Ui::moveModRow(int d)
 // The Sets page's A (on release) or A + B (save) on what's picked.
 void Ui::setsAction(bool save)
 {
-    if (setsCol < 4)
+    if (setsCol < 4 && setsRow == 2)
+    {
+        if (save)
+            saveMove(setsCol);
+        else
+            playMove(setsCol);
+    }
+    else if (setsCol < 4)
     {
         const int slot = setsRow * 4 + setsCol + 1;
         if (save)
@@ -2140,6 +2638,11 @@ void Ui::setsAction(bool save)
 
 void Ui::startProgression(int index, bool trimmed)
 {
+    if (stacking)
+    {
+        stackProgStart = static_cast<int16_t>(index);
+        stackProgTrimmed = trimmed;
+    }
     if (stackDefer(isOneShot(index) ? "key change" : "progression",
                    [this, index, trimmed] { startProgression(index, trimmed); }))
         return;
@@ -2167,6 +2670,16 @@ void Ui::startProgression(int index, bool trimmed)
 
 void Ui::toggleProgression()
 {
+    if (stacking)
+    {
+        if (E().isProgressing())
+            stackProgOff = true;
+        else
+        {
+            stackProgStart = static_cast<int16_t>(progIndex);
+            stackProgTrimmed = false;
+        }
+    }
     if (stackDefer(E().isProgressing() ? "progression off" : "progression", [this] { toggleProgression(); }))
         return;
     if (E().isProgressing())
@@ -2314,7 +2827,10 @@ void Ui::act(Button b, bool repeat)
         const int s = b == Button::up ? 0 : (b == Button::right ? 1 : (b == Button::down ? 2 : (b == Button::left ? 3 : -1)));
         if (s >= 0)
         {
-            scene(s, false);
+            if (stacking)
+                playMove(s); // L2 + Select + the D-pad: a move into the stack
+            else
+                scene(s, false);
             return;
         }
         if (b == Button::a)
@@ -2358,7 +2874,22 @@ void Ui::act(Button b, bool repeat)
                 setsRow--;
             else if (b == Button::down)
                 setsRow++;
-            setsRow = setsRow > (setsCol < 4 ? 1 : 2) ? (setsCol < 4 ? 1 : 2) : setsRow;
+            setsRow = setsRow > 2 ? 2 : setsRow; // sets 2 rows and moves; Home and 2 rows of scenes
+            return;
+        }
+        // A + left / right on a move: when it comes back.
+        if (dir && editing && setsCol < 4 && setsRow == 2 && (b == Button::left || b == Button::right) && !repeat)
+        {
+            static const uint8_t lengths[] = {0, 1, 2, 4, 8};
+            Move& m = moves[setsCol];
+            int i = 0;
+            while (i < 4 && lengths[i] != m.bars)
+                i++;
+            i = (i + (b == Button::right ? 1 : 4)) % 5;
+            m.bars = lengths[i];
+            setsArmed = false; // not played on A's release
+            say(std::string("Move ") + static_cast<char>('A' + setsCol) +
+                (m.bars ? " comes back after " + std::to_string(m.bars) + (m.bars == 1 ? " bar" : " bars") : " stays"));
             return;
         }
         if (dir)
@@ -3798,9 +4329,14 @@ void Ui::drawSets(Canvas& c)
             x += label(c, x, cy, what[i], kSoft, 15) + 18;
         }
     };
-    const bool inSlots = setsCol < 4;
+    const bool inSlots = setsCol < 4 && setsRow < 2, inMoves = setsCol < 4 && setsRow == 2;
     char doA[40], doAB[48];
-    if (inSlots)
+    if (inMoves)
+    {
+        snprintf(doA, sizeof(doA), "play move %c", 'A' + setsCol);
+        snprintf(doAB, sizeof(doAB), "keep the last stack");
+    }
+    else if (inSlots)
     {
         const int slot = setsRow * 4 + setsCol + 1;
         snprintf(doA, sizeof(doA), "load set %d", slot);
@@ -3825,7 +4361,7 @@ void Ui::drawSets(Canvas& c)
     else
         label(c, kMargin + 140, kPanelY + 28, "the Tracker's set1-set8, each with its scenes", kDim, 15);
     const int cur = library::currentSlot();
-    const int tw = (slW - 40 - 3 * gap) / 4, th = (h - 64 - 20 - gap) / 2;
+    const int tw = (slW - 40 - 3 * gap) / 4, th = 104;
     for (int i = 0; i < library::kSlots; i++)
     {
         const int col = i % 4, row = i / 4;
@@ -3839,9 +4375,48 @@ void Ui::drawSets(Canvas& c)
              edited ? kPulse : (isCur ? kAccent : (exists ? kSoft : kDim)));
     }
 
+    // Moves: a row under the sets.
+    const int my = kPanelY + 56 + 2 * th + gap + 22;
+    label(c, kMargin + 20, my + 14, "Moves", kText, 22, Weight::bold);
+    if (inMoves)
+    {
+        keys(kMargin + 110, my + 14, doA, doAB);
+        label(c, kMargin + slW - 20, my + 14, "A + < >  comes back", kSoft, 15, Weight::regular, Align::right);
+    }
+    else
+        label(c, kMargin + 110, my + 14, "changes to play over any scene: L2 + Select + pad", kDim, 15);
+    const int mty = my + 40, mth = kPanelY + h - 20 - mty;
+    for (int i = 0; i < kMoves; i++)
+    {
+        const int x = kMargin + 20 + i * (tw + gap);
+        const Move& m = moves[i];
+        snprintf(buf, sizeof(buf), "Move %c", 'A' + i);
+        char back[40];
+        if (!m.used)
+            copyText(back, sizeof(back), "Empty");
+        else if (m.bars)
+            snprintf(back, sizeof(back), "back after %d bar%s", m.bars, m.bars == 1 ? "" : "s");
+        else
+            copyText(back, sizeof(back), "stays");
+        tile(x, mty, tw, mth, inMoves && setsCol == i, kStep, 255, buf, back, m.used ? kSoft : kDim);
+        // What it does, a line each (as many as fit).
+        const std::vector<std::string> items = moveSummary(i);
+        const int lines = (mth - 62 - 44) / 22;
+        for (int k = 0; k < static_cast<int>(items.size()) && k < lines; k++)
+        {
+            char t[64];
+            if (k == lines - 1 && static_cast<int>(items.size()) > lines)
+                snprintf(t, sizeof(t), "+ %d more", static_cast<int>(items.size()) - k);
+            else
+                snprintf(t, sizeof(t), "%s", items[k].c_str());
+            fit(c, t, tw - 30, 15);
+            label(c, x + 18, mty + 66 + k * 22, t, kPulse, 15);
+        }
+    }
+
     c.rect(scX, kPanelY, scW, h, kCard, 16);
     label(c, scX + 20, kPanelY + 28, "Scenes", kText, 22, Weight::bold);
-    if (!inSlots)
+    if (!inSlots && !inMoves)
         keys(scX + 112, kPanelY + 28, doA, doAB);
     else
     {
@@ -3931,11 +4506,12 @@ void Ui::drawHelp(Canvas& c)
           {"L2 (hold)", "stack: changes land together"},
           {"", "Changes land at the launch point"}}},
         {"Scenes and roles",
-         6,
+         7,
          {{"Select + pad", "scene ^A  >B  vC  <D"},
           {"Select + A", "back home"},
           {"Select + L1 / R1", "only a role, while Select is held"},
           {"Select + B", "mute the scope; again: back in"},
+          {"L2 + Select + pad", "a move into the stack"},
           {"Sets page", "8 set slots, scenes A-D, Home"},
           {"Settings", "Project, Save project"}}},
     };
