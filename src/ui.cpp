@@ -441,12 +441,7 @@ const Row kGlobalRows[] = {
                  return static_cast<int>(i);
          return static_cast<int>(list.size()); // none open: New (empty)
      },
-     [](Ui& u, int v) {
-         if (v >= static_cast<int>(u.projectList().size()))
-             u.newProject();
-         else
-             u.openProject(u.projectList()[v]);
-     },
+     [](Ui& u, int v) { u.askProject(v); }, // C confirms (in press)
      [](Ui& u, int v, char* o, size_t n) {
          const auto& list = u.projectList();
          if (v < static_cast<int>(list.size()))
@@ -2438,6 +2433,23 @@ void Ui::press(Button b)
         helpOpen = false;
         selectTapped = false;
         held[i] = b != Button::select ? false : held[i];
+        return;
+    }
+    // A project waiting to open: C opens it, any other button doesn't.
+    if (confirmProject >= 0)
+    {
+        const int v = confirmProject;
+        confirmProject = -1;
+        held[i] = false; // this press is only the answer
+        if (b != Button::c)
+        {
+            say("Not opened: the project playing stays");
+            return;
+        }
+        if (v >= static_cast<int>(projects.size()))
+            newProject();
+        else
+            openProject(projects[v]);
         return;
     }
     if (b == Button::select)
@@ -4560,6 +4572,19 @@ void Ui::drawFooter(Canvas& c)
         snprintf(buf, sizeof(buf), "%s -> %s", lastRaw.empty() ? "press a button" : lastRaw.c_str(),
                  names[static_cast<int>(lastButton)]);
         label(c, kMargin + 8, cy, buf, kAccent, kBody);
+        return;
+    }
+    // A project waiting for C.
+    if (confirmProject >= 0)
+    {
+        char buf[160];
+        if (confirmProject >= static_cast<int>(projects.size()))
+            copyText(buf, sizeof(buf), "Start a new, empty project?   C: yes   any other button: no");
+        else
+            snprintf(buf, sizeof(buf), "Open %s?   C: open it   any other button: no",
+                     projects[confirmProject].c_str());
+        fit(c, buf, kWidth - 2 * kMargin - 16, 22, Weight::bold);
+        label(c, kMargin + 8, cy, buf, kPulse, 22, Weight::bold);
         return;
     }
     // L2 held: what's stacked so far.

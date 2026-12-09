@@ -316,8 +316,9 @@ as on the Tracker with Shift held).
 - `projects/NAME/Euclid/` - a whole project: the working state, its scenes,
   the 8 slots and theirs, and the Pocket's sounds and mix for each, laid out
   as a Tracker project's `Euclid/` folder (copy one either way). **Project**
-  (Settings, right column) opens one when A is let go, or **New (empty)**
-  starts a clean slate (each channel's music cleared, the slots and scenes
+  (Settings, right column) opens one, after asking: let go of A and the
+  footer asks, **C** opens it and any other button leaves things as they
+  are. **New (empty)** (asked the same way) starts a clean slate (each channel's music cleared, the slots and scenes
   emptied; the sounds stay); **Save project** saves as a new "Project N" or
   over the one open. Opening or starting afresh first copies what's in
   `sets/` to `sets/Previous/`.

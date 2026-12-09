@@ -140,6 +140,7 @@ class Ui
     bool pending = false;
     int pendingValue = 0;
     const Row* pendingRow = nullptr;
+    int confirmProject = -1; // a project waiting for C (the list's index; past its end: New)
 
     bool buttonTest = false;
 
@@ -382,5 +383,7 @@ class Ui
     void mutateScenes(bool generations);
     void saveProject(bool asNew);
     void openProject(const std::string& name);
+    // The Project row asks first: C opens it, any other button doesn't.
+    void askProject(int v) { confirmProject = v; }
     void newProject();
 };
