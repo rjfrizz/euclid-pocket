@@ -237,6 +237,10 @@ class Ui
 
   private:
     int sceneScope = 0;
+    // The role the last Select + B took out (its channels, its scope), so
+    // Select + B on its own brings it back rather than muting everything.
+    uint8_t scopeOut = 0;
+    int scopeOutName = 0;
     uint8_t scopeMask() const;
     void setUpRole(int ch);
     void muteScope();

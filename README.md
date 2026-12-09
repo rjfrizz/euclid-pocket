@@ -143,7 +143,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
 | Select + A | Tab + Z | back home from a scene |
 | Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + D-pad and Select + B act on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
-| Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone) |
+| Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone). With no role picked, it first brings back a role the last Select + B took out |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
 | Select (tap) | Tab | **help**: every shortcut on one screen (any button closes it) |

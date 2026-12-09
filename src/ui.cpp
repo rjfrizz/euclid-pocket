@@ -1609,15 +1609,41 @@ void Ui::muteScope()
         say(std::string("No channel is ") + kScopeNames[sceneScope] + ": give channels a Role (Settings)");
         return;
     }
+    auto isMuted = [&](int ch) { return stacking ? mutedShown(ch) : E().getLiveExpression(ch).muted; };
+    const char* when = stacking ? " (stacked)" : P().isPlaying() ? " at the launch point" : "";
+    // No role picked, and a role an earlier Select + B took out is still
+    // out: that role back in.
+    if (sceneScope == 0 && scopeOut)
+    {
+        bool out = false;
+        for (int ch = 0; ch < kChannels; ch++)
+            out = out || ((scopeOut >> ch) & 1 && isMuted(ch));
+        if (out)
+        {
+            for (int ch = 0; ch < kChannels; ch++)
+                if ((scopeOut >> ch) & 1)
+                    setMute(ch, false, true);
+            say(std::string(kScopeNames[scopeOutName]) + " back in" + when);
+            scopeOut = 0;
+            return;
+        }
+        scopeOut = 0;
+    }
     bool allMuted = true;
     for (int ch = 0; ch < kChannels; ch++)
-        if ((m >> ch) & 1 && !(stacking ? mutedShown(ch) : E().getLiveExpression(ch).muted))
+        if ((m >> ch) & 1 && !isMuted(ch))
             allMuted = false;
     for (int ch = 0; ch < kChannels; ch++)
         if ((m >> ch) & 1)
             setMute(ch, !allMuted, true);
-    say(std::string(kScopeNames[sceneScope]) + (allMuted ? " back in" : " out") +
-        (stacking ? " (stacked)" : P().isPlaying() ? " at the launch point" : ""));
+    if (!allMuted && sceneScope != 0)
+    {
+        scopeOut = m;
+        scopeOutName = sceneScope;
+    }
+    else if (allMuted)
+        scopeOut = static_cast<uint8_t>(scopeOut & ~m);
+    say(std::string(kScopeNames[sceneScope]) + (allMuted ? " back in" : " out") + when);
 }
 
 // A + B on the Role row: the channel set up for its role (its rhythm at the
@@ -3909,7 +3935,7 @@ void Ui::drawHelp(Canvas& c)
          {{"Select + pad", "scene ^A  >B  vC  <D"},
           {"Select + A", "back home"},
           {"Select + L1 / R1", "only a role, while Select is held"},
-          {"Select + B", "mute the scope (Bed + Melody: Drop)"},
+          {"Select + B", "mute the scope; again: back in"},
           {"Sets page", "8 set slots, scenes A-D, Home"},
           {"Settings", "Project, Save project"}}},
     };
