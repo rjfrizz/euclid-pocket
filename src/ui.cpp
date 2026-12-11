@@ -308,6 +308,115 @@ bool playingOneShot()
     return false;
 }
 
+// How a progression sits in a key: each chord's scale against the key's
+// notes. Fits: every chord's scale in the key; borrows: its first chord in
+// the key (root, 3rd and 5th), some notes from outside; elsewhere: its first
+// chord isn't, so the key changes audibly as it starts.
+enum ProgFitKind
+{
+    progFits,
+    progBorrows,
+    progElsewhere
+};
+struct ProgFit
+{
+    ProgFitKind kind;
+    uint16_t outside;   // the notes (pitch classes) it brings that aren't in the key
+    uint16_t firstOut;  // its first chord's (root, 3rd, 5th) outside the key
+    Key first, last;    // its first and last chords' keys
+};
+// A key's root, 3rd and 5th (scale steps 1, 3, 5).
+uint16_t triadMask(uint8_t root, uint8_t scale)
+{
+    const uint16_t m = static_cast<uint16_t>((scaleDef[scale <= MAX_SCALE ? scale : 0] | 1u) & 0xFFF);
+    uint16_t t = 0;
+    int step = 0;
+    for (int n = 0; n < 12 && step <= 4; n++)
+        if (m & (1u << n))
+        {
+            if (step == 0 || step == 2 || step == 4)
+                t = static_cast<uint16_t>(t | (1u << ((root + n) % 12)));
+            step++;
+        }
+    return t;
+}
+uint16_t keyMask(uint8_t root, uint8_t scale)
+{
+    const uint16_t m = static_cast<uint16_t>((scaleDef[scale <= MAX_SCALE ? scale : 0] | 1u) & 0xFFF);
+    return static_cast<uint16_t>(((m << root) | (m >> (12 - root))) & 0xFFF);
+}
+ProgFit progFit(const Progression& p, const Key& home)
+{
+    ProgFit f{progFits, 0, 0, home, home};
+    const uint16_t in = keyMask(home.root, home.scale);
+    for (int s = 0; s < p.count; s++)
+    {
+        Key k;
+        k.root = static_cast<uint8_t>((home.root + p.slot[s].root) % 12);
+        k.scale = p.slot[s].scale;
+        const uint16_t out = static_cast<uint16_t>(keyMask(k.root, k.scale) & ~in);
+        if (s == 0)
+        {
+            f.first = k;
+            f.firstOut = static_cast<uint16_t>(triadMask(k.root, k.scale) & ~in);
+        }
+        f.last = k;
+        f.outside = static_cast<uint16_t>(f.outside | out);
+    }
+    f.kind = f.outside == 0 ? progFits : (f.firstOut == 0 ? progBorrows : progElsewhere);
+    return f;
+}
+// The progressions in the order the Prog row offers them, for the key now:
+// the ones that fit it, then ones that borrow (fewest notes first), then
+// ones that start elsewhere; the key changes after, as they were.
+std::vector<int> progOrder()
+{
+    const Key home = E().getGlobalKey();
+    std::vector<std::pair<int, int>> ranked;
+    for (int i = 0; i < progressionPresetCount(); i++)
+    {
+        const ProgFit f = progFit(progAt(i), home);
+        ranked.push_back({static_cast<int>(f.kind) * 100 + __builtin_popcount(f.outside), i});
+    }
+    std::stable_sort(ranked.begin(), ranked.end(),
+                     [](const std::pair<int, int>& a, const std::pair<int, int>& b) { return a.first < b.first; });
+    std::vector<int> order;
+    for (const auto& r : ranked)
+        order.push_back(r.second);
+    for (int i = progressionPresetCount(); i < progCount(); i++)
+        order.push_back(i);
+    return order;
+}
+int progPosition(int index)
+{
+    const std::vector<int> order = progOrder();
+    for (size_t k = 0; k < order.size(); k++)
+        if (order[k] == index)
+            return static_cast<int>(k);
+    return 0;
+}
+int progAtPosition(int pos)
+{
+    const std::vector<int> order = progOrder();
+    return order[pos < 0 ? 0 : (pos >= static_cast<int>(order.size()) ? static_cast<int>(order.size()) - 1 : pos)];
+}
+// "Eb Ab Bb": spelt from the key's root, the flat 2nd, 3rd, 6th and 7th as
+// flats (borrowed notes mostly are), the rest as sharps (a raised 4th: F#).
+std::string noteNames(uint16_t mask, uint8_t root)
+{
+    static const char* const flats[12] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"};
+    std::string s;
+    for (uint8_t i = 0; i < 12; i++)
+    {
+        const uint8_t n = static_cast<uint8_t>((root + i) % 12);
+        if (!(mask & (1u << n)))
+            continue;
+        const bool flat = i == 1 || i == 3 || i == 8 || i == 10;
+        s += (s.empty() ? "" : " ") + std::string(flat ? flats[n] : rootName(n));
+    }
+    return s;
+}
+
 const char* voicingName(int v)
 {
     switch (v)
@@ -335,13 +444,17 @@ const Row kGlobalRows[] = {
          E().setGlobalKey(k);
      },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, scaleName(static_cast<uint8_t>(v))); }, 0, MAX_SCALE, 5},
-    {"Prog", [](Ui& u) { return u.progressionIndex(); },
-     [](Ui& u, int v) {
+    // Listed by how they fit the key (progOrder): the row's values are
+    // places in that order, not the progressions' own numbers.
+    {"Prog", [](Ui& u) { return progPosition(u.progressionIndex()); },
+     [](Ui& u, int pos) {
+         const int v = progAtPosition(pos);
          u.progressionIndex() = v;
          if (E().isProgressing() && !u.stackDefer("progression", [v] { E().queueProgression(&progAt(v)); }))
              E().queueProgression(&progAt(v));
      },
-     [](Ui&, int v, char* o, size_t n) {
+     [](Ui&, int pos, char* o, size_t n) {
+         const int v = progAtPosition(pos);
          if (isOneShot(v))
              copyText(o, n, kOneShots[(v - progressionPresetCount()) % kOneShotCount].name);
          else
@@ -3737,6 +3850,19 @@ void Ui::drawRow(Canvas& c, const Row& r, int x0, int top, int w, bool here)
     else
         r.fmt(*this, v, buf, sizeof(buf));
     drawCell(c, r.label, buf, x0, top, w, here);
+    // The Prog row: a dot for how the progression shown fits the key (teal
+    // fits, amber borrows notes, red starts in another key).
+    if (strcmp(r.label, "Prog") == 0)
+    {
+        const int i = progAtPosition(v);
+        if (!isOneShot(i))
+        {
+            const ProgFit f = progFit(progAt(i), E().getGlobalKey());
+            const uint32_t ink = f.kind == progFits ? kAccent : (f.kind == progBorrows ? kPulse : kMuted);
+            const int lx = x0 + 24 + c.textWidth(r.label, kRowText, here ? Weight::bold : Weight::regular) + 14;
+            c.rect(lx, top + kPanelLine / 2 - 5, 10, 10, ink, 5);
+        }
+    }
 }
 
 // A setting's line: its label at the left, its value at the right; picked,
@@ -4634,6 +4760,41 @@ void Ui::drawFooter(Canvas& c)
     if (playing)
     {
         label(c, kMargin + 8, cy, playing, kPulse, 22);
+        return;
+    }
+    // On the Prog row: how the progression picked fits the key.
+    if (page == 0 && column == 1 && strcmp(rowAt(1, row[1]).label, "Prog") == 0)
+    {
+        const Key home = E().getGlobalKey();
+        const Row& pr = rowAt(1, row[1]);
+        const int pos = held[static_cast<int>(Button::a)] && pending && pendingRow == &pr ? pendingValue : pr.get(*this);
+        const int i = progAtPosition(pos);
+        const Progression& p = progAt(i);
+        const ProgFit f = progFit(p, home);
+        char buf[200];
+        uint32_t ink = kSoft;
+        if (isOneShot(i))
+            snprintf(buf, sizeof(buf), "A key change: from %s %s to %s %s, and it stays there", rootName(home.root),
+                     scaleName(home.scale), rootName(f.last.root), scaleName(f.last.scale));
+        else if (f.kind == progFits)
+        {
+            snprintf(buf, sizeof(buf), "Fits %s %s: every chord in the key", rootName(home.root), scaleName(home.scale));
+            ink = kAccent;
+        }
+        else if (f.kind == progBorrows)
+        {
+            snprintf(buf, sizeof(buf), "Starts in %s %s, borrows %s along the way", rootName(home.root),
+                     scaleName(home.scale), noteNames(f.outside, home.root).c_str());
+            ink = kPulse;
+        }
+        else
+        {
+            snprintf(buf, sizeof(buf), "Starts in %s %s (%s): the key changes as it starts", rootName(f.first.root),
+                     scaleName(f.first.scale), noteNames(f.firstOut, home.root).c_str());
+            ink = kMuted;
+        }
+        fit(c, buf, kWidth - 2 * kMargin - 16, 20, Weight::bold);
+        label(c, kMargin + 8, cy, buf, ink, 20, Weight::bold);
         return;
     }
     if (now < messageUntil)

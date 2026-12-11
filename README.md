@@ -243,7 +243,17 @@ moves a note a semitone, A + up / down an octave; editing past the end adds
 notes; A + B ties a note to the one before, so they play together as a
 chord. The entry playing is ringed in amber.
 
-**Prog** (Settings, right column) also lists **key changes** after the
+**Prog** (Settings, right column) lists the progressions by how they fit
+the key and scale you're in: first the ones whose every chord is in it,
+then ones that start in it and borrow a few notes along the way (fewest
+first), then ones whose first chord isn't in it, so the key changes as
+they start. A dot after "Prog" says which the one shown is (teal fits,
+amber borrows, red starts elsewhere), and on the Prog row the footer says
+how: "Fits C Major", "Starts in C Major, borrows Bb along the way",
+"Starts in C Minor (Eb): the key changes as it starts". The order follows
+the key, so change the key or scale and it changes.
+
+**Prog** also lists **key changes** after the
 progressions, in the manner of Keith Jarrett's solo concerts: long vamps,
 modal colour, gospel plagal motion, moves through a shared pedal or scale.
 "Koln to bVII" (a Dorian vamp until its bVII is home), "gospel to IV",
