@@ -568,7 +568,7 @@ const char* const kLaneNames[kLaneCount] = {"Pitch", "Mode", "Division", "Order"
 const char* const kLaneAbout[kLaneCount] = {
     "Moves the notes up or down",           "Each step's note mode",
     "Step length, a cycle at a time",       "Note order: SEQ, scales, arps",
-    "The chord each step plays",            "Sample instrument (Mono output)",
+    "The chord each step plays",            "The sound each step plays (Mono output)",
     "Pulses, a cycle at a time",
 };
 
@@ -605,6 +605,8 @@ void laneStepName(int l, int v, char* o, size_t n)
 {
     if (l == 0)
         snprintf(o, n, v ? "%+d" : "0", v);
+    else if (l == 1 + static_cast<int>(LaneKind::sample) && v >= 0)
+        copyText(o, n, P().sound().presetName(P().sound().monoSound(v))); // its sound, by name
     else
         copyText(o, n, laneValueName(static_cast<LaneKind>(l - 1), static_cast<int8_t>(v)));
 }
@@ -3663,7 +3665,7 @@ void Ui::drawChannels(Canvas& c)
               Align::center);
         const char* name = E().getNameShown(ch);
         if (!name)
-            name = x.output == ChannelOutput::sampler ? P().sound().presetName(x.instrument)
+            name = x.output == ChannelOutput::sampler ? P().sound().presetName(P().sound().monoSound(x.instrument))
                                                       : P().sound().presetName(P().sound().partPreset(x.midiChannel - 1));
         snprintf(buf, sizeof(buf), "%s", name);
         fit(c, buf, kStripX - 72 - 20, kBody);
@@ -4041,9 +4043,28 @@ void Ui::drawLanes(Canvas& c)
     int tx = ex + 24;
     tx += label(c, tx, hy, kLaneNames[lane], kText, kBody, Weight::bold);
     const char* about = kLaneAbout[lane];
+    uint32_t aboutInk = kDim;
+    char aboutBuf[96];
     if (lane == 0 && E().isProgressing() && E().getProgressionMutesLanes())
         about = "Off while the progression plays";
-    label(c, tx + 16, hy, about, kDim, 18);
+    if (lane == 1 + static_cast<int>(LaneKind::sample))
+    {
+        // The step picked's sound in full (the cells cut names short).
+        const int i = laneRow > 0 ? (laneRow - 1) * kLaneColumns + laneCol : -1;
+        if (x.output != ChannelOutput::sampler)
+        {
+            about = "Heard on a Mono output: set Output to Mono (Settings)";
+            aboutInk = kPulse;
+        }
+        else if (!laneList && i >= 0 && i < kShiftSteps && r.step[i] >= 0)
+        {
+            snprintf(aboutBuf, sizeof(aboutBuf), "Step %d: %s", i + 1,
+                     P().sound().presetName(P().sound().monoSound(r.step[i])));
+            about = aboutBuf;
+            aboutInk = kText;
+        }
+    }
+    label(c, tx + 16, hy, about, aboutInk, 18);
 
     // Its settings, as chips.
     int cx = ex + 16;
