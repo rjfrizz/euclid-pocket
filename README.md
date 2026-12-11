@@ -200,6 +200,14 @@ holding Select, L1 / R1 picks the scope and the D-pad launches a scene for
 just those channels (a new melody over the same bed, or new harmony under
 the same melody); Home brings everything back.
 
+**Mode** (a channel's settings, and the Mode lane): SEQ (your notes),
+Random, Walk, Scale up, Scale up-down, Arp up, Arp up-down, and the scale
+patterns: **Scale in 3s, 4s, 5s** (groups of notes up the scale, each group
+a step higher: C D E, D E F, E F G...) and **Arp 4ths, Arp 5ths** (the scale
+stacked in fourths or fifths across the range: C F B E..., C G D A...).
+**Order** turns them round: Back comes down (E D C, D C B...), Ping-pong
+goes up and back down. Range sets how far they climb.
+
 **Chord** (a channel's settings, and the Chord lane): Single, Triad, 7th,
 9th, Sus2, Sus4, Power, Quartal, and the two-note dyads: **Dyad 3rd, 4th,
 9th, 11th**, the note and one more that many steps up the scale, so the

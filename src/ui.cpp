@@ -1524,11 +1524,13 @@ std::string mutateOnce(Engine& e)
             }
             else
             {
-                static const NoteMode modes[] = {NoteMode::walk, NoteMode::scaleUp, NoteMode::scaleUpDown,
-                                                 NoteMode::arpUp, NoteMode::arpUpDown, NoteMode::random};
+                static const NoteMode modes[] = {NoteMode::walk,    NoteMode::scaleUp, NoteMode::scaleUpDown,
+                                                 NoteMode::arpUp,   NoteMode::arpUpDown, NoteMode::random,
+                                                 NoteMode::scale3s, NoteMode::scale4s, NoteMode::arp4ths,
+                                                 NoteMode::arp5ths};
                 NoteMode m = r.mode;
                 while (m == r.mode)
-                    m = modes[std::rand() % 6];
+                    m = modes[std::rand() % (sizeof(modes) / sizeof(modes[0]))];
                 snprintf(what, sizeof(what), "mode %s", noteModeName(m));
                 e.setMode(ch, m);
             }
