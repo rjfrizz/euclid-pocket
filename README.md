@@ -127,10 +127,11 @@ the progression, hold with the D-pad for a key change) and the **right
 stick** is Z: push up for Heat, down for Cool, for as long as you hold it.
 The **left stick** moves around: left / right
 is L1 / R1 (previous / next channel), up / down L2 / R2 (previous / next
-page; held up, it's L2's Stack). Its A / B and X / Y are labelled the
-other way round, so on a 4:3 screen the app swaps them the first time it
-starts. **Buttons** (Settings, right column) changes it either way, and
-it's kept in pocket.cfg.
+page; held up, it's L2's Stack). The face buttons work by position, as on
+the Classic: the bottom one is A (hold it to change a setting) though the
+Nova labels it B, and the right one is B; X and Y the same way. **Buttons**
+(Settings, right column) set to By label swaps them to match the Nova's
+labels instead; it's kept in pocket.cfg.
 
 **Button test:** Select + Y shows what each button sends (and what it's
 taken as) at the bottom of the screen, for checking the mapping.

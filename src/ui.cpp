@@ -470,11 +470,12 @@ const Row kGlobalRows[] = {
      0, 0, 1, [](Ui& u) { return static_cast<int>(u.midiChoices().size()) - 1; }, true},
     {"Clock out", [](Ui&) { return P().clockOut() ? 1 : 0; }, [](Ui&, int v) { P().setClockOut(v != 0); },
      fmtOnOff, 0, 1, 1},
-    // Face buttons: A / B and X / Y swapped for a handheld labelled the
-    // other way round (the Nova). Changes at once, so the A held to change
-    // it may now be B: letting go still works.
+    // Face buttons: by position (the bottom one is A, as on the Classic),
+    // or by label (A / B and X / Y swapped, for the Nova's labels). Changes
+    // at once, so the A held to change it may now be B: letting go still
+    // works.
     {"Buttons", [](Ui& u) { return u.faceSwap() > 0 ? 1 : 0; }, [](Ui& u, int v) { u.setFaceSwap(v != 0); },
-     [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "A/B X/Y swapped" : "As labelled"); }, 0, 1, 1},
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "By label" : "By position"); }, 0, 1, 1},
     // Save: A + right picks how, letting go saves.
     // Mutate scenes (DeSantis, "Creating Variation 1 and 2"): scene A what's
     // playing, B C D each one meaningful change away, from A (clones) or
@@ -999,7 +1000,7 @@ struct Config
     int clock = -1;
     int voicing = -1, pitchLanes = -1, held = -1; // the harmony settings
     int fill = -1;
-    int buttons = -1; // face buttons: 0 as on the Classic, 1 swapped
+    int buttons = -1; // face buttons: 0 by position, 1 by label
     std::string project;
     int roles[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int scope = -1;
@@ -1101,7 +1102,7 @@ Config readConfig(const fs::path& path)
             l >> c.clock;
         else if (k == "perform")
             l >> c.fill;
-        else if (k == "buttons")
+        else if (k == "facelabels") // not "buttons": 0.1.29 saved the Nova swapped
             l >> c.buttons;
         else if (k == "project")
             c.project = restOf(l);
@@ -1356,7 +1357,7 @@ void Ui::loadFont(int index)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
 //   midi NAME            clock 0|1            perform FILL          project NAME
-//   buttons 0|1          (face buttons: as on the Classic, or A/B and X/Y swapped)
+//   facelabels 0|1       (face buttons: by position, or by label: A/B and X/Y swapped)
 //   harmony VOICING PITCHLANES HELDNOTES      roles R1..R8 (0-4)
 void Ui::saveState()
 {
@@ -1366,8 +1367,7 @@ void Ui::saveState()
         c << "midi " << MidiOut::get().current() << "\n";
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
         c << "perform " << fillAmount << "\n";
-        if (swapFace >= 0)
-            c << "buttons " << swapFace << "\n";
+        c << "facelabels " << swapFace << "\n";
         c << "project " << project << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's

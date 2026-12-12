@@ -122,9 +122,10 @@ class Ui
         lastButton = Button::count;
     }
 
-    // Face buttons swapped (A / B and X / Y), for handhelds that label
-    // them the other way round (the Retroid Pocket Nova): pocket.cfg's
-    // "buttons", -1 until it's said, when the screen decides (main_sdl).
+    // Face buttons by label rather than by position (A / B and X / Y
+    // swapped), for a handheld labelled the other way round (the Retroid
+    // Pocket Nova): pocket.cfg's "facelabels". Off: by position, as the
+    // Classic's.
     int faceSwap() const { return swapFace; }
     void setFaceSwap(bool on) { swapFace = on ? 1 : 0; }
 
@@ -191,7 +192,7 @@ class Ui
     // toward the next notes), Z Heat (builds over 4 bars: louder, shorter,
     // wider, busier; back as it was on letting go).
     int fillAmount = 4;
-    int swapFace = -1;
+    int swapFace = 0;
     int morph = 0;     // Freeze's, 0..1000 a note
     bool heating = false;
     uint32_t heatFrom = 0;

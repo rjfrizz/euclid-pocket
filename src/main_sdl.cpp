@@ -51,8 +51,9 @@ bool keyButton(SDL_Keycode k, Button& b)
 }
 
 // SDL's gamepad names the buttons by position, Xbox style: its A is the
-// bottom face button. Swapped (Settings > Buttons), A / B and X / Y trade
-// places, for a handheld labelled the other way round. The stick clicks: the
+// bottom face button: the buttons work by where they are, whatever they're
+// labelled (on the Nova, the bottom one says B). By label (Settings >
+// Buttons), A / B and X / Y trade places. The stick clicks: the
 // right one is C (the Nova has no C or Z; the right stick plays Z, below).
 bool padButton(Uint8 p, Button& b, bool swapped)
 {
@@ -252,23 +253,6 @@ int main(int argc, char** argv)
 
     Ui ui;
     ui.init(dataDir);
-    // Face buttons, the first time: swapped on a 4:3 screen (the Nova,
-    // 1280 x 960), as labelled otherwise (the Classic). Settings > Buttons.
-    if (ui.faceSwap() < 0)
-    {
-        SDL_DisplayMode mode;
-        bool fourThree = false;
-#ifdef __ANDROID__
-        if (SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.h > 0)
-        {
-            const int w = mode.w > mode.h ? mode.w : mode.h, h = mode.w > mode.h ? mode.h : mode.w;
-            fourThree = w * 3 == h * 4;
-        }
-#else
-        (void)mode;
-#endif
-        ui.setFaceSwap(fourThree);
-    }
     Stick sticks[2];
     Button padAs[SDL_CONTROLLER_BUTTON_MAX];
     bool padDown[SDL_CONTROLLER_BUTTON_MAX] = {};
