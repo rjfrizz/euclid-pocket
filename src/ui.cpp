@@ -84,6 +84,41 @@ void fmtSigned(Ui&, int v, char* o, size_t n) { snprintf(o, n, "%+d", v); }
 void fmtPercent(Ui&, int v, char* o, size_t n) { snprintf(o, n, "%d%%", v); }
 void fmtOnOff(Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "On" : "Off"); }
 
+
+// The Mode row's choices: every mode, then the scale patterns (Scale in
+// 3s, 4s, 5s, Arp 4ths, 5ths) coming down, which are the pattern with Order
+// set to Back. Picking a pattern going up sets Order back to Fwd.
+constexpr int kModePatterns = static_cast<int>(NoteMode::count) - static_cast<int>(NoteMode::scale3s);
+constexpr int kModeChoices = static_cast<int>(NoteMode::count) + kModePatterns;
+int modeChoice(const Rhythm& r)
+{
+    if (isScalePattern(r.mode) && r.direction == NoteDirection::backward)
+        return static_cast<int>(NoteMode::count) + static_cast<int>(r.mode) - static_cast<int>(NoteMode::scale3s);
+    return static_cast<int>(r.mode);
+}
+void setModeChoice(int ch, int v)
+{
+    const int count = static_cast<int>(NoteMode::count);
+    if (v >= count)
+    {
+        E().setMode(ch, static_cast<NoteMode>(static_cast<int>(NoteMode::scale3s) + v - count));
+        E().setDirection(ch, NoteDirection::backward);
+        return;
+    }
+    const NoteMode m = static_cast<NoteMode>(v);
+    E().setMode(ch, m);
+    if (isScalePattern(m) && E().getRhythm(ch).direction == NoteDirection::backward)
+        E().setDirection(ch, NoteDirection::forward);
+}
+void modeChoiceName(int v, char* o, size_t n)
+{
+    const int count = static_cast<int>(NoteMode::count);
+    if (v >= count)
+        snprintf(o, n, "%s down", noteModeName(static_cast<NoteMode>(static_cast<int>(NoteMode::scale3s) + v - count)));
+    else
+        copyText(o, n, noteModeName(static_cast<NoteMode>(v)));
+}
+
 const Row kChannelRows[] = {
     EXPR_ROW("On", enabled, 0, 1, 1, fmtOnOff),
     // A name from the engine's list (the Tracker's too, saved in the set),
@@ -140,10 +175,11 @@ const Row kChannelRows[] = {
      },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "Mono" : "Part"); }, 0, 1, 1},
     EXPR_ROW("Part", midiChannel, 1, 16, 4, fmtInt),
-    {"Mode", [](Ui& u) { return static_cast<int>(E().getRhythm(u.selectedChannel()).mode); },
-     [](Ui& u, int v) { E().setMode(u.selectedChannel(), static_cast<NoteMode>(v)); },
-     [](Ui&, int v, char* o, size_t n) { copyText(o, n, noteModeName(static_cast<NoteMode>(v))); }, 0,
-     static_cast<int>(NoteMode::count) - 1, 1},
+    // The modes, then the scale patterns coming down (Scale in 3s down...:
+    // the pattern with Order Back, which turns it round).
+    {"Mode", [](Ui& u) { return modeChoice(E().getRhythm(u.selectedChannel())); },
+     [](Ui& u, int v) { setModeChoice(u.selectedChannel(), v); },
+     [](Ui&, int v, char* o, size_t n) { modeChoiceName(v, o, n); }, 0, kModeChoices - 1, 1},
     {"Steps", [](Ui& u) { return static_cast<int>(E().getRhythm(u.selectedChannel()).steps); },
      [](Ui& u, int v) { E().setSteps(u.selectedChannel(), static_cast<uint8_t>(v)); }, fmtInt, 1, kMaxSteps, 4},
     {"Pulses", [](Ui& u) { return static_cast<int>(E().getRhythm(u.selectedChannel()).pulses); },

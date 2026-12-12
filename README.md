@@ -219,7 +219,10 @@ patterns: **Scale in 3s, 4s, 5s** (groups of notes up the scale, each group
 a step higher: C D E, D E F, E F G...) and **Arp 4ths, Arp 5ths** (the scale
 stacked in fourths or fifths across the range: C F B E..., C G D A...).
 **Order** turns them round: Back comes down (E D C, D C B...), Ping-pong
-goes up and back down. Range sets how far they climb.
+goes up and back down. The Mode row also lists them coming down, after the
+other modes (**Scale in 3s down**... **Arp 5ths down**): each is the
+pattern with Order set to Back, and picking one going up sets Order back to
+Fwd. Range sets how far they climb.
 
 **Chord** (a channel's settings, and the Chord lane): Single, Triad, 7th,
 9th, Sus2, Sus4, Power, Quartal, and the two-note dyads: **Dyad 3rd, 4th,
