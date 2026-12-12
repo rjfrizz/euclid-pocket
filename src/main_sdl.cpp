@@ -404,6 +404,11 @@ int main(int argc, char** argv)
             }
         }
         ui.update(SDL_GetTicks());
+        // The whole screen first: on one that isn't the layout's shape (the
+        // Nova's 4:3) the bars beside it are outside what the UI paints,
+        // and would show whatever the buffer held. The UI's background.
+        SDL_SetRenderDrawColor(ren, 0x0A, 0x0C, 0x10, 0xFF);
+        SDL_RenderClear(ren);
         ui.draw(canvas);
         SDL_RenderPresent(ren);
     }
