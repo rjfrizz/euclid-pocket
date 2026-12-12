@@ -114,7 +114,19 @@ class Ui
     bool quitRequested() const { return quit; }
 
     // The last raw key or button event, for the button test (Select + Y).
-    void rawInput(const char* text) { lastRaw = text; }
+    // What it's taken as starts as none, so an event that isn't a button
+    // doesn't show the last one's.
+    void rawInput(const char* text)
+    {
+        lastRaw = text;
+        lastButton = Button::count;
+    }
+
+    // Face buttons swapped (A / B and X / Y), for handhelds that label
+    // them the other way round (the Retroid Pocket Nova): pocket.cfg's
+    // "buttons", -1 until it's said, when the screen decides (main_sdl).
+    int faceSwap() const { return swapFace; }
+    void setFaceSwap(bool on) { swapFace = on ? 1 : 0; }
 
   public:
     struct Row;
@@ -179,6 +191,7 @@ class Ui
     // toward the next notes), Z Heat (builds over 4 bars: louder, shorter,
     // wider, busier; back as it was on letting go).
     int fillAmount = 4;
+    int swapFace = -1;
     int morph = 0;     // Freeze's, 0..1000 a note
     bool heating = false;
     uint32_t heatFrom = 0;

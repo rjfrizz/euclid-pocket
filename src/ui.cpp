@@ -470,6 +470,11 @@ const Row kGlobalRows[] = {
      0, 0, 1, [](Ui& u) { return static_cast<int>(u.midiChoices().size()) - 1; }, true},
     {"Clock out", [](Ui&) { return P().clockOut() ? 1 : 0; }, [](Ui&, int v) { P().setClockOut(v != 0); },
      fmtOnOff, 0, 1, 1},
+    // Face buttons: A / B and X / Y swapped for a handheld labelled the
+    // other way round (the Nova). Changes at once, so the A held to change
+    // it may now be B: letting go still works.
+    {"Buttons", [](Ui& u) { return u.faceSwap() > 0 ? 1 : 0; }, [](Ui& u, int v) { u.setFaceSwap(v != 0); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "A/B X/Y swapped" : "As labelled"); }, 0, 1, 1},
     // Save: A + right picks how, letting go saves.
     // Mutate scenes (DeSantis, "Creating Variation 1 and 2"): scene A what's
     // playing, B C D each one meaningful change away, from A (clones) or
@@ -607,17 +612,17 @@ const Row kModRows[] = {
 constexpr int kModRowCount = sizeof(kModRows) / sizeof(kModRows[0]);
 bool rowShown(Ui& u, const Row& r) { return !r.shown || r.shown(u); }
 
-// The Lanes page: lane 0 is the Shift pitch lane, 1-6 the engine's
+// The Lanes page: lane 0 is the Shift pitch lane, 1-7 the engine's
 // LaneKinds. Both have on, length, advance and 32 steps.
 constexpr int kLaneCount = 1 + kLaneKinds;
 constexpr int kLaneColumns = 16; // steps on a grid row
 
-const char* const kLaneNames[kLaneCount] = {"Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses"};
+const char* const kLaneNames[kLaneCount] = {"Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses", "Grace"};
 const char* const kLaneAbout[kLaneCount] = {
     "Moves the notes up or down",           "Each step's note mode",
     "Step length, a cycle at a time",       "Note order: SEQ, scales, arps",
     "The chord each step plays",            "The sound each step plays (Mono output)",
-    "Pulses, a cycle at a time",
+    "Pulses, a cycle at a time",            "Grace notes into the note (Advance Pulse: every Nth note)",
 };
 
 struct LaneRef
@@ -994,6 +999,7 @@ struct Config
     int clock = -1;
     int voicing = -1, pitchLanes = -1, held = -1; // the harmony settings
     int fill = -1;
+    int buttons = -1; // face buttons: 0 as on the Classic, 1 swapped
     std::string project;
     int roles[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int scope = -1;
@@ -1095,6 +1101,8 @@ Config readConfig(const fs::path& path)
             l >> c.clock;
         else if (k == "perform")
             l >> c.fill;
+        else if (k == "buttons")
+            l >> c.buttons;
         else if (k == "project")
             c.project = restOf(l);
         else if (k == "moves")
@@ -1348,6 +1356,7 @@ void Ui::loadFont(int index)
 //   mix S VOL PAN CUTOFF RESONANCE REVERB DELAY OUT     (strips 0-23)
 //   fx SIZE DAMP REVERB TIME FEEDBACK PINGPONG DELAY MASTER
 //   midi NAME            clock 0|1            perform FILL          project NAME
+//   buttons 0|1          (face buttons: as on the Classic, or A/B and X/Y swapped)
 //   harmony VOICING PITCHLANES HELDNOTES      roles R1..R8 (0-4)
 void Ui::saveState()
 {
@@ -1357,6 +1366,8 @@ void Ui::saveState()
         c << "midi " << MidiOut::get().current() << "\n";
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
         c << "perform " << fillAmount << "\n";
+        if (swapFace >= 0)
+            c << "buttons " << swapFace << "\n";
         c << "project " << project << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's
@@ -1378,6 +1389,8 @@ void Ui::loadState()
         P().setClockOut(cfg.clock != 0);
     if (cfg.fill >= 1 && cfg.fill <= 16)
         fillAmount = cfg.fill;
+    if (cfg.buttons == 0 || cfg.buttons == 1)
+        swapFace = cfg.buttons;
     project = cfg.project;
 
     loadDemoDefaults(E());
@@ -4125,6 +4138,17 @@ void Ui::drawLanes(Canvas& c)
             aboutInk = kText;
         }
     }
+    if (lane == 1 + static_cast<int>(LaneKind::grace) && !laneList && laneRow > 0)
+    {
+        // The step picked's grace in words.
+        const int i = (laneRow - 1) * kLaneColumns + laneCol;
+        if (i >= 0 && i < kShiftSteps && r.step[i] >= 0)
+        {
+            snprintf(aboutBuf, sizeof(aboutBuf), "Step %d: %s", i + 1, graceName(static_cast<Grace>(r.step[i])));
+            about = aboutBuf;
+            aboutInk = kText;
+        }
+    }
     label(c, tx + 16, hy, about, aboutInk, 18);
 
     // Its settings, as chips.
@@ -4578,7 +4602,7 @@ void Ui::drawHelp(Canvas& c)
           {"L1  R1", "previous / next channel"},
           {"L2  R2", "previous / next page"},
           {"B", "mute the channel (tap)"},
-          {"C", "progression on / off (tap)"},
+          {"C  (R3)", "progression on / off (tap)"},
           {"Select", "this help (tap)"},
           {"Select + Start", "quit (saves)"}}},
         {"Edit",
@@ -4595,10 +4619,10 @@ void Ui::drawHelp(Canvas& c)
          8,
          {{"B + up / down", "more / fewer pulses"},
           {"B + left / right", "rotate the rhythm"},
-          {"C + pad", "key: ^IV  >V  vbVII  <vi"},
+          {"C (R3) + pad", "key: ^IV  >V  vbVII  <vi"},
           {"X", "fill: l / r pulses, up / down range"},
           {"Y", "freeze: l / r slide, up / down octaves"},
-          {"Z", "heat; down: cool, up: heat"},
+          {"Z  (R stick)", "heat; down: cool, up: heat"},
           {"L2 (hold)", "stack: changes land together"},
           {"", "Changes land at the launch point"}}},
         {"Scenes and roles",

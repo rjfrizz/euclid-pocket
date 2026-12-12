@@ -51,19 +51,24 @@ bool keyButton(SDL_Keycode k, Button& b)
 }
 
 // SDL's gamepad names the buttons by position, Xbox style: its A is the
-// bottom face button.
-bool padButton(Uint8 p, Button& b)
+// bottom face button. Swapped (Settings > Buttons), A / B and X / Y trade
+// places, for a handheld labelled the other way round. The stick clicks: the
+// right one is C (the Nova has no C or Z; the right stick plays Z, below).
+bool padButton(Uint8 p, Button& b, bool swapped)
 {
     switch (p)
     {
+        case SDL_CONTROLLER_BUTTON_A: b = swapped ? Button::b : Button::a; return true;
+        case SDL_CONTROLLER_BUTTON_B: b = swapped ? Button::a : Button::b; return true;
+        case SDL_CONTROLLER_BUTTON_X: b = swapped ? Button::y : Button::x; return true;
+        case SDL_CONTROLLER_BUTTON_Y: b = swapped ? Button::x : Button::y; return true;
+#ifndef __ANDROID__
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: b = Button::c; return true; // Android: joyButton
+#endif
         case SDL_CONTROLLER_BUTTON_DPAD_UP: b = Button::up; return true;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: b = Button::down; return true;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: b = Button::left; return true;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: b = Button::right; return true;
-        case SDL_CONTROLLER_BUTTON_A: b = Button::a; return true;
-        case SDL_CONTROLLER_BUTTON_B: b = Button::b; return true;
-        case SDL_CONTROLLER_BUTTON_X: b = Button::x; return true;
-        case SDL_CONTROLLER_BUTTON_Y: b = Button::y; return true;
         case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: b = Button::l1; return true;
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: b = Button::r1; return true;
         case SDL_CONTROLLER_BUTTON_START: b = Button::start; return true;
@@ -127,11 +132,14 @@ std::string androidDataDir()
 }
 
 // SDL's raw joystick numbers for the buttons its gamepad layer has no name
-// for (SDL_sysjoystick.c): L2 15, R2 16, C 17, Z 18.
+// for (SDL_sysjoystick.c): L2 15, R2 16, C 17, Z 18; and the stick clicks,
+// 7 and 8, which it names only if the handheld says it has them (the Nova
+// doesn't): the right one is C.
 bool joyButton(Uint8 j, Button& b)
 {
     switch (j)
     {
+        case 8: b = Button::c; return true;
         case 15: b = Button::l2; return true;
         case 16: b = Button::r2; return true;
         case 17: b = Button::c; return true;
@@ -140,6 +148,59 @@ bool joyButton(Uint8 j, Button& b)
     }
 }
 #endif
+
+// A stick as buttons: the left one is the D-pad; the right one up is Z
+// (Heat), down Z + down (Cool), as Z and the D-pad are on the Classic. One
+// direction at a time, the stronger axis; it takes a firm push to start and
+// lets go nearer the middle, so it doesn't chatter.
+struct Stick
+{
+    int x = 0, y = 0;
+    int dir = -1; // 0 up, 1 right, 2 down, 3 left; -1 none
+
+    int direction() const
+    {
+        const int ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+        const int far = ax > ay ? ax : ay;
+        if (far < (dir < 0 ? 20000 : 12000))
+            return -1;
+        if (ay >= ax)
+            return y < 0 ? 0 : 2;
+        return x > 0 ? 1 : 3;
+    }
+};
+
+const Button kDirs[4] = {Button::up, Button::right, Button::down, Button::left};
+
+void moveStick(Ui& ui, Stick& s, bool right)
+{
+    const int now = s.direction();
+    if (now == s.dir)
+        return;
+    // Let go of the last direction, then press the new one.
+    if (s.dir >= 0)
+    {
+        if (!right)
+            ui.release(kDirs[s.dir]);
+        else if (s.dir == 0 || s.dir == 2)
+        {
+            if (s.dir == 2)
+                ui.release(Button::down);
+            ui.release(Button::z);
+        }
+    }
+    s.dir = now;
+    if (now < 0)
+        return;
+    if (!right)
+        ui.press(kDirs[now]);
+    else if (now == 0 || now == 2)
+    {
+        ui.press(Button::z);
+        if (now == 2)
+            ui.press(Button::down);
+    }
+}
 
 void audioCallback(void*, Uint8* stream, int bytes)
 {
@@ -189,6 +250,26 @@ int main(int argc, char** argv)
 
     Ui ui;
     ui.init(dataDir);
+    // Face buttons, the first time: swapped on a 4:3 screen (the Nova,
+    // 1280 x 960), as labelled otherwise (the Classic). Settings > Buttons.
+    if (ui.faceSwap() < 0)
+    {
+        SDL_DisplayMode mode;
+        bool fourThree = false;
+#ifdef __ANDROID__
+        if (SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.h > 0)
+        {
+            const int w = mode.w > mode.h ? mode.w : mode.h, h = mode.w > mode.h ? mode.h : mode.w;
+            fourThree = w * 3 == h * 4;
+        }
+#else
+        (void)mode;
+#endif
+        ui.setFaceSwap(fourThree);
+    }
+    Stick sticks[2];
+    Button padAs[SDL_CONTROLLER_BUTTON_MAX];
+    bool padDown[SDL_CONTROLLER_BUTTON_MAX] = {};
     if (dev)
         SDL_PauseAudioDevice(dev, 0);
 
@@ -231,12 +312,21 @@ int main(int argc, char** argv)
                     snprintf(raw, sizeof(raw), "pad %s", SDL_GameControllerGetStringForButton(
                                                              static_cast<SDL_GameControllerButton>(e.cbutton.button)));
                     ui.rawInput(raw);
-                    if (padButton(e.cbutton.button, b))
+                    // Let go as what it was pressed as, even if Buttons
+                    // changed in between.
+                    if (e.cbutton.button < SDL_CONTROLLER_BUTTON_MAX && padButton(e.cbutton.button, b, ui.faceSwap() > 0))
+                    {
+                        padAs[e.cbutton.button] = b;
+                        padDown[e.cbutton.button] = true;
                         ui.press(b);
+                    }
                     break;
                 case SDL_CONTROLLERBUTTONUP:
-                    if (padButton(e.cbutton.button, b))
-                        ui.release(b);
+                    if (e.cbutton.button < SDL_CONTROLLER_BUTTON_MAX && padDown[e.cbutton.button])
+                    {
+                        padDown[e.cbutton.button] = false;
+                        ui.release(padAs[e.cbutton.button]);
+                    }
                     break;
                 case SDL_JOYBUTTONDOWN:
                     snprintf(raw, sizeof(raw), "joy button %d", e.jbutton.button);
@@ -252,10 +342,47 @@ int main(int argc, char** argv)
                         ui.release(b);
 #endif
                     break;
+#ifdef __ANDROID__
+                // The sticks, from the raw axes (0-1 left, 2-3 right, as
+                // SDL's Android mapping has them): the gamepad layer leaves
+                // them out when the handheld doesn't list them.
+                case SDL_JOYAXISMOTION:
+                {
+                    const int a = e.jaxis.axis;
+                    const int v = e.jaxis.value;
+                    static bool far[16];
+                    const bool isFar = v > 16000 || v < -16000;
+                    if (a < 16 && isFar != far[a])
+                    {
+                        far[a] = isFar;
+                        if (isFar)
+                        {
+                            snprintf(raw, sizeof(raw), "joy axis %d %s", a, v > 0 ? "+" : "-");
+                            ui.rawInput(raw);
+                        }
+                    }
+                    if (a > 3)
+                        break;
+                    Stick& s = sticks[a / 2];
+                    (a & 1 ? s.y : s.x) = v;
+                    moveStick(ui, s, a >= 2);
+                    break;
+                }
+#endif
                 case SDL_CONTROLLERAXISMOTION:
                 {
                     // L2 and R2 are triggers on most pads.
                     static bool down[2];
+#ifndef __ANDROID__ // Android: the raw axes, above
+                    switch (e.caxis.axis)
+                    {
+                        case SDL_CONTROLLER_AXIS_LEFTX: sticks[0].x = e.caxis.value; moveStick(ui, sticks[0], false); break;
+                        case SDL_CONTROLLER_AXIS_LEFTY: sticks[0].y = e.caxis.value; moveStick(ui, sticks[0], false); break;
+                        case SDL_CONTROLLER_AXIS_RIGHTX: sticks[1].x = e.caxis.value; moveStick(ui, sticks[1], true); break;
+                        case SDL_CONTROLLER_AXIS_RIGHTY: sticks[1].y = e.caxis.value; moveStick(ui, sticks[1], true); break;
+                        default: break;
+                    }
+#endif
                     const int which = e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT    ? 0
                                       : e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? 1
                                                                                          : -1;

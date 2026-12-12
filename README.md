@@ -120,6 +120,16 @@ To build locally instead: JDK 17, the Android SDK with NDK 27.2.12479018 and
 CMake 3.22.1, SDL2's source in `external/SDL2`, then `gradle assembleDebug`
 in `android/`.
 
+**Retroid Pocket Nova** (1280 x 960, four face buttons, two sticks): the
+same APK. The screen shows the same layout, scaled, with narrow bars at the
+sides. The Nova has no C or Z, so the **right stick click** is C (tap for
+the progression, hold with the D-pad for a key change) and the **right
+stick** is Z: push up for Heat, down for Cool, for as long as you hold it.
+The **left stick** works as the D-pad. Its A / B and X / Y are labelled the
+other way round, so on a 4:3 screen the app swaps them the first time it
+starts. **Buttons** (Settings, right column) changes it either way, and
+it's kept in pocket.cfg.
+
 **Button test:** Select + Y shows what each button sends (and what it's
 taken as) at the bottom of the screen, for checking the mapping.
 
@@ -293,12 +303,22 @@ modes are random already.
 
 Below it are the lanes: Pitch (the Shift lane:
 semitones or scale steps added to the notes) and Mode, Division, Order,
-Chord, Sample and Pulses (each step sets that setting, or `-` for the
+Chord, Sample, Pulses and Grace (each step sets that setting, or `-` for the
 channel's own). Right goes into the one picked: its On, Length, Advance (and
 Units for Pitch), then its 32 steps as bars in two rows of 16. A + left/right
 changes a step by 1, A + up/down by an octave (pitch) or 4; A + B clears it.
 Drawing on a lane that's off turns it on. In the list, A + D-pad turns the
 lane on or off.
+
+**Grace** (the last lane) puts quick notes before a pulse's note: Up1 / Dn1
+(from the scale step above or below), Lead (a semitone below), Up2 / Dn2 and
+Up3 / Dn3 (two or three steps running into it), Mord (the note, above, the
+note), Turn (above, the note, below, the note) and Flam (the note twice).
+They play on the beat and the note comes in just after (1/96 each, about
+25 ms at 100 bpm, squeezed into half a step on fast divisions), softer than
+the note, leading into a chord's top note. For "every Nth note", set Advance
+to Pulse and Length to N, with a grace on one step and the rest `-`. On a
+one-shot sample (a drum) any grace is the same hit again: a flam, or a drag.
 
 **Mixer** has a strip for each channel (its part's, or its Mono output's;
 channels sharing a part share one), then **Effects** at the right: left /
