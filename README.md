@@ -125,9 +125,9 @@ same APK. The screen shows the same layout, scaled, with narrow bars at the
 sides. The Nova has no C or Z, so the **right stick click** is C (tap for
 the progression, hold with the D-pad for a key change) and the **right
 stick** is Z: push up for Heat, down for Cool, for as long as you hold it.
-The **left stick** moves around: left / right
-is L1 / R1 (previous / next channel), up / down L2 / R2 (previous / next
-page; held up, it's L2's Stack). The face buttons work by position, as on
+The **left stick** moves around: up / down
+is L1 / R1 (previous / next channel), left / right L2 / R2 (previous / next
+page; held left, it's L2's Stack). The face buttons work by position, as on
 the Classic: the bottom one is A (hold it to change a setting) though the
 Nova labels it B, and the right one is B; X and Y the same way. **Buttons**
 (Settings, right column) set to By label swaps them to match the Nova's
