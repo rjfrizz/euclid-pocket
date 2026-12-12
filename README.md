@@ -69,10 +69,10 @@ A part's **Out** (Mixer page) sends its notes, CCs and pitch bend **Here**
 timed to the sample, so external sounds line up with the internal ones.
 Bluetooth adds roughly 10-20 ms with some jitter; USB is tighter.
 
-`assets/sounds/florestan-subset.sf2` (from TinySoundFont's examples) is only
-for testing; it's copied into `sounds/` on first run, with
-`assets/sets/tracker-current.eus`. For piano, try a free piano or GM SoundFont, such as GeneralUser GS
-or a Salamander Grand Piano conversion.
+No SoundFont comes with the app: it starts on the built-in synth, with
+`assets/sets/tracker-current.eus` copied into `sets/` on first run. For
+piano or GM sounds, add a free SoundFont to `sounds/`, such as
+GeneralUser GS or a Salamander Grand Piano conversion.
 
 ## Building on the Mac
 
@@ -91,7 +91,7 @@ Or with SDL2 built from its source (`./configure --prefix=<this folder>/external
         src/player.cpp src/sound.cpp src/fx.cpp src/samples.cpp src/midi.cpp src/tsf_impl.cpp \
         ../tracker-custom/core/source/euclid/euclidEngine.cpp \
         ../tracker-custom/core/source/euclid/euclidSets.cpp -o build/render
-    build/render sets/tracker-current.eus sounds/florestan-subset.sf2 8 out.wav 100
+    build/render sets/tracker-current.eus - 8 out.wav 100
 
 ## Android (Retroid Pocket)
 
@@ -367,3 +367,8 @@ the project; here it's the part's sound in this list.
    latency and the button mapping to check on the device, Oboe if needed)*
 4. MIDI out (USB, Bluetooth) *(done)*, samples *(done)*, a mixer with effects
    *(done)*, a synth of its own *(done)*; next: MIDI in (sync to a clock).
+
+## License
+
+EUCLID Pocket is free and open source under the [MIT License](LICENSE).
+Third-party components keep their own licenses: see [NOTICE.md](NOTICE.md).

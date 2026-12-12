@@ -73,8 +73,9 @@ bool padButton(Uint8 p, Button& b)
 }
 
 // Files the app ships with (assets/), copied into the data folder when
-// they're missing, so there's a sound and a set to start with.
-const char* const kBundled[] = {"sounds/florestan-subset.sf2", "sets/tracker-current.eus"};
+// they're missing, so there's a set to start with. The sounds are the
+// built-in synth's; SoundFonts are the player's own, in sounds/.
+const char* const kBundled[] = {"sets/tracker-current.eus"};
 
 void copyBundled(const std::string& dataDir)
 {
