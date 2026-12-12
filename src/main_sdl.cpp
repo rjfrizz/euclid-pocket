@@ -149,7 +149,9 @@ bool joyButton(Uint8 j, Button& b)
 }
 #endif
 
-// A stick as buttons: the left one is the D-pad; the right one up is Z
+// A stick as buttons: the left one is the shoulders, left / right L1 / R1
+// (the channel), up / down L2 / R2 (the page; held up, L2's Stack); the
+// right one up is Z
 // (Heat), down Z + down (Cool), as Z and the D-pad are on the Classic. One
 // direction at a time, the stronger axis; it takes a firm push to start and
 // lets go nearer the middle, so it doesn't chatter.
@@ -170,7 +172,7 @@ struct Stick
     }
 };
 
-const Button kDirs[4] = {Button::up, Button::right, Button::down, Button::left};
+const Button kShoulders[4] = {Button::l2, Button::r1, Button::r2, Button::l1}; // up, right, down, left
 
 void moveStick(Ui& ui, Stick& s, bool right)
 {
@@ -181,7 +183,7 @@ void moveStick(Ui& ui, Stick& s, bool right)
     if (s.dir >= 0)
     {
         if (!right)
-            ui.release(kDirs[s.dir]);
+            ui.release(kShoulders[s.dir]);
         else if (s.dir == 0 || s.dir == 2)
         {
             if (s.dir == 2)
@@ -193,7 +195,7 @@ void moveStick(Ui& ui, Stick& s, bool right)
     if (now < 0)
         return;
     if (!right)
-        ui.press(kDirs[now]);
+        ui.press(kShoulders[now]);
     else if (now == 0 || now == 2)
     {
         ui.press(Button::z);
