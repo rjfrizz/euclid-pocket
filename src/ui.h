@@ -190,6 +190,8 @@ class Ui
 
     // Mixer page: a channel's strip (the channel picked) or the effects.
     bool mixFx = false;
+    bool fxClouds = false; // the Effects card showing Clouds
+    int cloudsRow = 0;
     int mixRow = 0;
     int fxRow = 0;
 

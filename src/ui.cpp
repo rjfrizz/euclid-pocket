@@ -3,6 +3,7 @@
 #include "euclid/euclidSets.h"
 #include "library.h"
 #include "midi.h"
+#include "mutable.h"
 #include "player.h"
 #include "scales.h"
 #include "synth.h"
@@ -899,13 +900,14 @@ const Row kMixRows[] = {
     MIX_ROW("Reso", resonance, 0, 127, 8, fmtInt, nullptr),
     MIX_ROW("Reverb", reverb, 0, 127, 10, fmtInt, nullptr),
     MIX_ROW("Delay", delay, 0, 127, 10, fmtInt, nullptr),
+    MIX_ROW("Clouds", clouds, 0, 127, 10, fmtInt, nullptr),
     MIX_ROW("Out", out, 0, 2, 1,
             [](Ui&, int v, char* o, size_t n) { copyText(o, n, v == 1 ? "MIDI" : (v == 2 ? "Both" : "Here")); },
             [](Ui& u) { return stripOf(u.selectedChannel()) < Sound::kParts; }),
 };
 constexpr int kMixRowCount = sizeof(kMixRows) / sizeof(kMixRows[0]);
 // The CC that can hold each row's setting (Sound::controlChange).
-const int kMixCc[kMixRowCount] = {7, 10, 74, 71, 91, 93, -1};
+const int kMixCc[kMixRowCount] = {7, 10, 74, 71, 91, 93, -1, -1};
 
 #define FX_ROW(label, field, lo, hi, coarse, fmt)                                  \
     Row                                                                           \
@@ -931,6 +933,28 @@ const Row kFxRows[] = {
     FX_ROW("Master", master, 0, 127, 10, fmtInt),
 };
 constexpr int kFxRowCount = sizeof(kFxRows) / sizeof(kFxRows[0]);
+// The Effects card's second view: Clouds (right from the effects).
+const Row kCloudsRows[] = {
+    FX_ROW("Mode", cloudsMode, 0, mi::kCloudsModes - 1, 1,
+           [](Ui&, int v, char* o, size_t n) { copyText(o, n, mi::cloudsModeName(v)); }),
+    FX_ROW("Position", cloudsPosition, 0, 127, 8, fmtInt),
+    FX_ROW("Size", cloudsSize, 0, 127, 8, fmtInt),
+    FX_ROW("Pitch", cloudsPitch, -24, 24, 12,
+           [](Ui&, int v, char* o, size_t n) {
+               if (v)
+                   snprintf(o, n, "%+d st", v);
+               else
+                   copyText(o, n, "0");
+           }),
+    FX_ROW("Density", cloudsDensity, 0, 127, 8, fmtInt),
+    FX_ROW("Texture", cloudsTexture, 0, 127, 8, fmtInt),
+    FX_ROW("Feedback", cloudsFeedback, 0, 127, 8, fmtInt),
+    FX_ROW("Spread", cloudsSpread, 0, 127, 8, fmtInt),
+    FX_ROW("Reverb", cloudsReverb, 0, 127, 8, fmtInt),
+    FX_ROW("Freeze", cloudsFreeze, 0, 1, 1, fmtOnOff),
+    FX_ROW("Level", cloudsLevel, 0, 127, 10, fmtInt),
+};
+constexpr int kCloudsRowCount = sizeof(kCloudsRows) / sizeof(kCloudsRows[0]);
 
 // The Synth page's columns of the patch's settings (synth.h), by engine.
 // Engine is first in each, so changing it leaves the cursor where it is.
@@ -1144,6 +1168,9 @@ Config readConfig(const fs::path& path)
             l >> s >> m.volume >> m.pan >> m.cutoff >> m.resonance >> m.reverb >> m.delay >> m.out;
             if (l && s >= 0 && s < Sound::kStrips)
             {
+                int send = 0;
+                if (l >> send) // added later: older files leave it out
+                    m.clouds = send;
                 c.mix[s] = m;
                 c.hasMix[s] = true;
             }
@@ -1155,6 +1182,12 @@ Config readConfig(const fs::path& path)
                 f.delayLevel >> f.master;
             if (l)
             {
+                // Clouds, added later: older files leave it out.
+                Sound::Fx g = f;
+                if (l >> g.cloudsMode >> g.cloudsPosition >> g.cloudsSize >> g.cloudsPitch >> g.cloudsDensity >>
+                    g.cloudsTexture >> g.cloudsFeedback >> g.cloudsSpread >> g.cloudsReverb >> g.cloudsFreeze >>
+                    g.cloudsLevel)
+                    f = g;
                 c.fx = f;
                 c.hasFx = true;
             }
@@ -1224,7 +1257,7 @@ void writeConfig(Ui& u, std::ostream& c, bool moves = true)
     {
         const Sound::Mix& m = snd.mix(s);
         c << "mix " << s << " " << m.volume << " " << m.pan << " " << m.cutoff << " " << m.resonance << " " << m.reverb
-          << " " << m.delay << " " << m.out << "\n";
+          << " " << m.delay << " " << m.out << " " << m.clouds << "\n";
     }
     c << "roles";
     for (int ch = 0; ch < kChannels; ch++)
@@ -1236,7 +1269,10 @@ void writeConfig(Ui& u, std::ostream& c, bool moves = true)
       << " " << static_cast<int>(E().getHeldNotes()) << "\n";
     const Sound::Fx& f = snd.fx();
     c << "fx " << f.reverbSize << " " << f.reverbDamp << " " << f.reverbLevel << " " << f.delayTime << " "
-      << f.delayFeedback << " " << f.delayPingPong << " " << f.delayLevel << " " << f.master << "\n";
+      << f.delayFeedback << " " << f.delayPingPong << " " << f.delayLevel << " " << f.master << " " << f.cloudsMode << " "
+      << f.cloudsPosition << " " << f.cloudsSize << " " << f.cloudsPitch << " " << f.cloudsDensity << " "
+      << f.cloudsTexture << " " << f.cloudsFeedback << " " << f.cloudsSpread << " " << f.cloudsReverb << " "
+      << f.cloudsFreeze << " " << f.cloudsLevel << "\n";
 }
 
 void applyHarmony(const Config& c)
@@ -2750,7 +2786,7 @@ const Ui::Row* Ui::currentRow()
     if (page == 1)
         return &kModRows[modRow];
     if (page == 3)
-        return mixFx ? &kFxRows[fxRow] : &kMixRows[mixRow];
+        return mixFx ? (fxClouds ? &kCloudsRows[cloudsRow] : &kFxRows[fxRow]) : &kMixRows[mixRow];
     return &rowAt(column, row[column]);
 }
 
@@ -3073,7 +3109,9 @@ void Ui::act(Button b, bool repeat)
                 moveModRow(-d);
             else if (page == 3)
             {
-                if (mixFx)
+                if (mixFx && fxClouds)
+                    moveRow(cloudsRow, kCloudsRows, kCloudsRowCount, -d);
+                else if (mixFx)
                     moveRow(fxRow, kFxRows, kFxRowCount, -d);
                 else
                     moveRow(mixRow, kMixRows, kMixRowCount, -d);
@@ -3117,7 +3155,15 @@ void Ui::act(Button b, bool repeat)
             {
                 // The channels' strips, then the effects at the right.
                 if (mixFx)
-                    mixFx = d > 0;
+                {
+                    // Effects, then Clouds at the right.
+                    if (d > 0)
+                        fxClouds = true;
+                    else if (fxClouds)
+                        fxClouds = false;
+                    else
+                        mixFx = false;
+                }
                 else if (d > 0 && channel == kChannels - 1)
                     mixFx = true;
                 else
@@ -4405,7 +4451,29 @@ void Ui::drawMixer(Canvas& c)
         c.rect(fxX - 2, kPanelY - 2, fxW + 4, h + 4, kAccent, 18, 150);
     if (mixFx)
         c.rect(fxX, kPanelY, fxW, h, kCard, 16);
-    label(c, fxX + 18, kPanelY + 26, "Effects", mixFx ? kAccent : kText, 22, Weight::bold);
+    label(c, fxX + 18, kPanelY + 26, fxClouds ? "Clouds" : "Effects", mixFx ? kAccent : kText, 22, Weight::bold);
+    label(c, fxX + fxW - 18, kPanelY + 26, fxClouds ? "< Effects" : "Clouds >", kDim, 15, Weight::bold, Align::right);
+    if (fxClouds)
+    {
+        // Mutable Instruments Clouds, wet only: the strips' Clouds sends in.
+        for (int i = 0; i < kCloudsRowCount; i++)
+            drawRow(c, kCloudsRows[i], fxX, kPanelY + 52 + i * kPanelLine, fxW, mixFx && i == cloudsRow);
+        int y = kPanelY + 52 + kCloudsRowCount * kPanelLine + 28;
+        static const char* const notes[mi::kCloudsModes][3] = {
+            {"Grains of what's sent: Density", "how many (under noon even, over", "random), Texture their shape"},
+            {"Stretched and pitched: Position", "and Size its window; Density", "diffuses, Texture filters"},
+            {"A looping delay: Position its", "time, Pitch shifts it; Density", "diffuses, Texture filters"},
+            {"Spectral: Texture quantizes,", "Density the refresh, Size", "warps the spectrum"},
+        };
+        const int mode = snd.fx().cloudsMode;
+        for (const char* line : notes[mode < 0 || mode >= mi::kCloudsModes ? 0 : mode])
+        {
+            label(c, fxX + 18, y, line, kDim, 15);
+            y += 22;
+        }
+        label(c, fxX + 18, y + 10, "Mutable Instruments Clouds", kDim, 15);
+        return;
+    }
     for (int i = 0; i < kFxRowCount; i++)
         drawRow(c, kFxRows[i], fxX, kPanelY + 52 + i * kPanelLine, fxW, mixFx && i == fxRow);
 

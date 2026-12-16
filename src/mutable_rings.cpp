@@ -51,7 +51,9 @@ struct Rings::Impl
     }
 };
 
-Rings::Rings() : impl(new Impl) { impl->init(); }
+// Impl() zeroed first: the module keeps it as a global, so its code
+// counts on what it doesn't set being 0.
+Rings::Rings() : impl(new Impl()) { impl->init(); }
 Rings::~Rings() { delete impl; }
 
 void Rings::strum(float note)

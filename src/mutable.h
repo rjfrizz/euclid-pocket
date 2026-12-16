@@ -77,4 +77,35 @@ class Rings
     struct Impl;
     Impl* impl;
 };
+
+constexpr int kCloudsModes = 4;
+const char* cloudsModeName(int mode); // "Granular", "Stretch", "Looping dly", "Spectral"
+
+// Clouds' panel, 0..1 but pitch (semitones, -24..24).
+struct CloudsPatch
+{
+    int mode = 0;
+    float position = 0.3f, size = 0.5f, pitch = 0, density = 0.6f, texture = 0.5f;
+    float feedback = 0.15f, spread = 0.5f, reverb = 0.3f;
+    bool freeze = false;
+};
+
+// Clouds, wet only (a send effect), at the module's 32 kHz: the mix's
+// 48 kHz is converted down and back up around it.
+class Clouds
+{
+  public:
+    Clouds();
+    ~Clouds();
+    Clouds(const Clouds&) = delete;
+    Clouds& operator=(const Clouds&) = delete;
+
+    // in: the sends (interleaved stereo, 48 kHz); adds its output, times
+    // level, to out. A little latency (about 2 ms).
+    void process(const CloudsPatch& p, const float* in, float* out, int frames, float level);
+
+  private:
+    struct Impl;
+    Impl* impl;
+};
 } // namespace mi

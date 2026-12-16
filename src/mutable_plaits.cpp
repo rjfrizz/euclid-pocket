@@ -57,7 +57,9 @@ struct PlaitsVoice::Impl
     float peak = 0;
 };
 
-PlaitsVoice::PlaitsVoice() : impl(new Impl)
+// Impl() zeroed first: the module keeps it as a global, so its code
+// counts on what it doesn't set being 0.
+PlaitsVoice::PlaitsVoice() : impl(new Impl())
 {
     stmlib::BufferAllocator allocator(impl->memory, sizeof(impl->memory));
     impl->voice.Init(&allocator);

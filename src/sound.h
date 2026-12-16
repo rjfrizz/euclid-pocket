@@ -9,6 +9,10 @@
 #include <vector>
 
 struct tsf;
+namespace mi
+{
+class Clouds;
+}
 
 // The instruments and the mixer.
 //
@@ -22,7 +26,8 @@ struct tsf;
 // sound, as a multitimbral module would; strips 16-23 are the engine's
 // Mono (sampler) output, channel 1-8, which picks its sound per note. Every
 // strip has its own filter, volume, pan and sends to a reverb and a delay;
-// then a master volume and a limiter.
+// and Clouds (Mutable Instruments' granular processor, mutable.h); then a
+// master volume and a limiter.
 //
 // Everything but load(), setSamples() and the names runs on the audio
 // thread, under the player's lock; the screen takes the lock to change the
@@ -53,6 +58,7 @@ class Sound
         int reverb = 0;
         int delay = 0;
         int out = kInternal; // parts only: this one, an external MIDI device, both
+        int clouds = 0;      // the send to Clouds
     };
 
     struct Fx
@@ -65,6 +71,19 @@ class Sound
         int delayPingPong = 1;
         int delayLevel = 80;
         int master = 100;
+        // Clouds: its knobs (0-127; pitch in semitones), its mode
+        // (mi::cloudsModeName) and its return.
+        int cloudsMode = 0;
+        int cloudsPosition = 40;
+        int cloudsSize = 64;
+        int cloudsPitch = 0;
+        int cloudsDensity = 80;
+        int cloudsTexture = 64;
+        int cloudsFeedback = 20;
+        int cloudsSpread = 64;
+        int cloudsReverb = 40;
+        int cloudsFreeze = 0;
+        int cloudsLevel = 90;
     };
 
     Sound();
@@ -152,9 +171,10 @@ class Sound
     Filter filters[kStrips];
     Reverb reverb;
     Delay delay;
+    mi::Clouds* clouds = nullptr;
     Limiter limiter;
     float peaks[kStrips] = {};
-    float strip[2 * kBlock], reverbIn[2 * kBlock], delayIn[2 * kBlock];
+    float strip[2 * kBlock], reverbIn[2 * kBlock], delayIn[2 * kBlock], cloudsIn[2 * kBlock];
 
     int fontCount() const;
     void renderBlock(float* out, int frames);

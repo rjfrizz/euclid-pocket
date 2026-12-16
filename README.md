@@ -356,7 +356,24 @@ one-shot sample (a drum) any grace is the same hit again: a flam, or a drag.
 
 **Mixer** has a strip for each channel (its part's, or its Mono output's;
 channels sharing a part share one), then **Effects** at the right: left /
-right moves along them, up / down through the settings.
+right moves along them, up / down through the settings. Each strip sends
+to the reverb, the delay and **Clouds**; right again from Effects shows
+Clouds' own settings.
+
+**Clouds** is Mutable Instruments' granular processor (its own code, MIT),
+wet only, at its own 32 kHz: what the strips send it goes into its buffer,
+and comes back by **Level**. Its four modes, as on the module: **Granular**
+(grains of the buffer: Position where from, Size how long, Pitch, Density
+how many (under noon evenly, over noon at random), Texture their shape),
+**Stretch** (time-stretched and pitch-shifted), **Looping dly** (a delay:
+Position its time, Pitch shifting it) and **Spectral** (a phase vocoder:
+Texture quantizes, Density the refresh, Size warps). In Stretch and
+Looping dly, Density diffuses and Texture filters (low-pass under noon,
+high-pass over). **Feedback**, **Spread** and **Reverb**
+are the Blend knob's other three; **Freeze** holds the buffer, so it
+plays on with nothing sent. (The module's upstream code, since 2023, has
+its stretch mode silent; it's fixed here, as `external/mutable/README.md`
+says.)
 
 **Synth** edits the channel's synth sound (when its Sound is one of the
 synth's): its engine's cards (Classic four, Plaits four, Rings two), left /

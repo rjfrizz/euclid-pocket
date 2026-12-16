@@ -1,5 +1,6 @@
 #include "sound.h"
 
+#include "mutable.h"
 #include "tsf.h"
 
 #include <math.h>
@@ -57,11 +58,13 @@ Sound::Sound()
     for (auto& h : held)
         for (int& v : h)
             v = -1;
+    clouds = new mi::Clouds;
     setSampleRate(sampleRate);
 }
 
 Sound::~Sound()
 {
+    delete clouds;
     for (tsf*& t : inst)
         if (t)
             tsf_close(t);
@@ -398,6 +401,7 @@ void Sound::renderBlock(float* out, int frames)
     memset(out, 0, bytes);
     memset(reverbIn, 0, bytes);
     memset(delayIn, 0, bytes);
+    memset(cloudsIn, 0, bytes);
 
     bool busy[kStrips] = {};
     for (int s = 0; s < kStrips; s++)
@@ -432,6 +436,7 @@ void Sound::renderBlock(float* out, int frames)
         const float angle = (value(kHeldPan, m.pan) + 64) / 127.0f * (kTwoPi / 4);
         const float gl = gain * cosf(angle) * 1.41421356f, gr = gain * sinf(angle) * 1.41421356f;
         const float rs = value(kHeldReverb, m.reverb) / 127.0f, ds = value(kHeldDelay, m.delay) / 127.0f;
+        const float cs = m.clouds / 127.0f;
         float peak = peaks[s] * meterFall;
         for (int i = 0; i < frames; i++)
         {
@@ -442,6 +447,8 @@ void Sound::renderBlock(float* out, int frames)
             reverbIn[2 * i + 1] += r * rs;
             delayIn[2 * i] += l * ds;
             delayIn[2 * i + 1] += r * ds;
+            cloudsIn[2 * i] += l * cs;
+            cloudsIn[2 * i + 1] += r * cs;
             const float a = fmaxf(fabsf(l), fabsf(r));
             if (a > peak)
                 peak = a;
@@ -455,6 +462,18 @@ void Sound::renderBlock(float* out, int frames)
     reverb.process(reverbIn, out, frames, f.reverbLevel / 127.0f);
     delay.set(f.delayTime, f.delayFeedback, f.delayPingPong != 0, tempo);
     delay.process(delayIn, out, frames, f.delayLevel / 127.0f);
+    mi::CloudsPatch cp;
+    cp.mode = f.cloudsMode;
+    cp.position = f.cloudsPosition / 127.0f;
+    cp.size = f.cloudsSize / 127.0f;
+    cp.pitch = static_cast<float>(f.cloudsPitch);
+    cp.density = f.cloudsDensity / 127.0f;
+    cp.texture = f.cloudsTexture / 127.0f;
+    cp.feedback = f.cloudsFeedback / 127.0f;
+    cp.spread = f.cloudsSpread / 127.0f;
+    cp.reverb = f.cloudsReverb / 127.0f;
+    cp.freeze = f.cloudsFreeze != 0;
+    clouds->process(cp, cloudsIn, out, frames, f.cloudsLevel / 127.0f);
 
     const float mv = f.master / 100.0f;
     const float master = mv * mv;
