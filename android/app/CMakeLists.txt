@@ -25,8 +25,24 @@ add_library(main SHARED
     ${POCKET}/src/synth.cpp
     ${POCKET}/src/library.cpp
     ${POCKET}/src/tsf_impl.cpp
+    ${POCKET}/src/mutable_plaits.cpp
+    ${POCKET}/src/mutable_rings.cpp
     ${ENGINE_DIR}/euclid/euclidEngine.cpp
     ${ENGINE_DIR}/euclid/euclidSets.cpp)
 target_include_directories(main PRIVATE ${POCKET}/src ${POCKET}/external ${ENGINE_DIR} ${SDL2_SRC}/include)
 target_compile_options(main PRIVATE -O2 -Wall -Wno-unused-function)
-target_link_libraries(main SDL2 log android amidi)
+target_link_libraries(main SDL2 log android amidi mutable)
+
+# Mutable Instruments' Plaits, Rings and Clouds (external/mutable, their own
+# code, unchanged), built as their desktop build does, with TEST.
+set(MI ${POCKET}/external/mutable)
+file(GLOB MI_SRC
+    ${MI}/plaits/dsp/*.cc ${MI}/plaits/dsp/*/*.cc
+    ${MI}/rings/dsp/*.cc
+    ${MI}/clouds/dsp/*.cc ${MI}/clouds/dsp/*/*.cc
+    ${MI}/stmlib/dsp/*.cc)
+add_library(mutable STATIC ${MI_SRC}
+    ${MI}/plaits/resources.cc ${MI}/rings/resources.cc ${MI}/clouds/resources.cc ${MI}/stmlib/utils/random.cc)
+target_include_directories(mutable PUBLIC ${MI})
+target_compile_definitions(mutable PUBLIC TEST)
+target_compile_options(mutable PRIVATE -O2 -w)

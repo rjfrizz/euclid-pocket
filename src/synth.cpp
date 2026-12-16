@@ -1,5 +1,7 @@
 #include "synth.h"
 
+#include "mutable.h"
+
 #include <initializer_list>
 #include <math.h>
 #include <stdio.h>
@@ -48,7 +50,26 @@ const ParamInfo kParams[kParamCount] = {
     {"LFO filter", 0, 127, 8, 0, kNumber},
     {"Level", 0, 127, 10, 100, kNumber},
     {"Velocity", 0, 127, 10, 100, kNumber},
+    {"Engine", 0, kEngineCount - 1, 1, 0, kEngineFormat},
+    {"Model", 0, mi::kPlaitsModels - 1, 8, 8, kPlaitsFormat},
+    {"Harmonics", 0, 127, 8, 64, kNumber},
+    {"Timbre", 0, 127, 8, 64, kNumber},
+    {"Morph", 0, 127, 8, 64, kNumber},
+    {"LPG decay", 0, 127, 8, 64, kNumber},
+    {"LPG colour", 0, 127, 8, 64, kNumber},
+    {"Out / Aux", 0, 127, 16, 0, kAuxFormat},
+    {"LPG", 0, 1, 1, 0, kLpgFormat},
+    {"Env > pitch", -64, 63, 8, 0, kSigned},
+    {"Env > timbre", -64, 63, 8, 0, kSigned},
+    {"Env > morph", -64, 63, 8, 0, kSigned},
+    {"Resonator", 0, mi::kRingsModels - 1, 1, 0, kRingsFormat},
+    {"Polyphony", 1, 4, 1, 2, kNumber},
+    {"Structure", 0, 127, 8, 64, kNumber},
+    {"Brightness", 0, 127, 8, 64, kNumber},
+    {"Damping", 0, 127, 8, 64, kNumber},
+    {"Position", 0, 127, 8, 64, kNumber},
 };
+static_assert(sizeof(kParams) / sizeof(kParams[0]) == kParamCount, "a ParamInfo for every Param");
 
 // 0: 1 ms .. 127: 10 s, evenly by ratio (64 is about 100 ms).
 float seconds(int v) { return 0.001f * powf(10000.0f, v / 127.0f); }
@@ -143,6 +164,92 @@ std::vector<Patch>& presets()
                 {kCutoff, 70}, {kResonance, 0}, {kDecay, 45}, {kSustain, 0}, {kRelease, 40}, {kLevel, 120}});
     add("Zap", {{kWaveA, 0}, {kPitchEnv, 48}, {kPitchDecay, 55}, {kCutoff, 127}, {kResonance, 0}, {kDecay, 70},
                 {kSustain, 0}, {kRelease, 50}});
+
+    // Plaits (after the rest, so a Mono channel's sound numbers stay as
+    // they were). Models: 0 VA VCF, 1 phase distortion, 2-4 six-op FM
+    // banks, 5 wave terrain, 6 string machine, 7 chiptune, 8 VA,
+    // 9 waveshaper, 10 two-op FM, 11 grain, 12 additive, 13 wavetable,
+    // 14 chords, 15 speech, 16 swarm, 17 noise, 18 particles, 19 string,
+    // 20 modal, 21 bass drum, 22 snare, 23 hi-hat. Env 1 (Attack..Release)
+    // matters only with LPG Envelope.
+    const auto plaitsAdd = [&](const char* name, std::initializer_list<std::pair<Param, int>> set) {
+        std::vector<std::pair<Param, int>> all = {{kEngine, kPlaits}, {kSustain, 127}, {kRelease, 50},
+                                                  {kCutoff, 127}, {kResonance, 0}};
+        all.insert(all.end(), set.begin(), set.end());
+        Patch p;
+        snprintf(p.name, sizeof(p.name), "%s", name);
+        for (int i = 0; i < kParamCount; i++)
+            p.v[i] = static_cast<int16_t>(kParams[i].def);
+        for (const auto& s : all)
+            p.v[s.first] = static_cast<int16_t>(s.second);
+        list.push_back(p);
+    };
+    plaitsAdd("Plaits Pluck", {{kModel, 8}, {kHarmonics, 40}, {kTimbre, 56}, {kMorph, 40}, {kLpgDecay, 50},
+                               {kLpgColour, 70}, {kTimbreMod, 20}});
+    plaitsAdd("Plaits VCF Bass", {{kModel, 0}, {kHarmonics, 50}, {kTimbre, 40}, {kMorph, 30}, {kLpgDecay, 58},
+                                  {kLpgColour, 40}, {kTimbreMod, 30}, {kLevel, 127}});
+    plaitsAdd("Plaits PD Lead", {{kModel, 1}, {kHarmonics, 70}, {kTimbre, 60}, {kMorph, 50}, {kLpg, 1},
+                                 {kAttack, 10}, {kRelease, 50}, {kVibrato, 10}, {kLfoRate, 72}});
+    plaitsAdd("Plaits DX Keys", {{kModel, 2}, {kHarmonics, 0}, {kTimbre, 64}, {kMorph, 64}, {kLpgDecay, 84},
+                                 {kLpgColour, 90}});
+    plaitsAdd("Plaits DX Bass", {{kModel, 3}, {kHarmonics, 20}, {kTimbre, 64}, {kMorph, 64}, {kLpgDecay, 64},
+                                 {kLpgColour, 80}});
+    plaitsAdd("Plaits Terrain", {{kModel, 5}, {kHarmonics, 50}, {kTimbre, 50}, {kMorph, 70}, {kLpg, 1},
+                                 {kAttack, 40}, {kRelease, 80}, {kTimbreMod, 10}});
+    plaitsAdd("Plaits Strings", {{kModel, 6}, {kHarmonics, 30}, {kTimbre, 64}, {kMorph, 64}, {kLpg, 1},
+                                 {kAttack, 80}, {kRelease, 96}});
+    plaitsAdd("Plaits Chip", {{kModel, 7}, {kHarmonics, 20}, {kTimbre, 64}, {kMorph, 40}, {kLpgDecay, 60},
+                              {kTimbreMod, 40}});
+    plaitsAdd("Plaits Fold", {{kModel, 9}, {kHarmonics, 40}, {kTimbre, 40}, {kMorph, 60}, {kLpgDecay, 60},
+                              {kTimbreMod, 30}});
+    plaitsAdd("Plaits FM Bell", {{kModel, 10}, {kHarmonics, 80}, {kTimbre, 60}, {kMorph, 30}, {kLpgDecay, 94},
+                                 {kLpgColour, 100}, {kTimbreMod, 30}});
+    plaitsAdd("Plaits Grain", {{kModel, 11}, {kHarmonics, 60}, {kTimbre, 64}, {kMorph, 40}, {kLpg, 1},
+                               {kAttack, 30}, {kRelease, 70}});
+    plaitsAdd("Plaits Organ", {{kModel, 12}, {kHarmonics, 40}, {kTimbre, 50}, {kMorph, 64}, {kLpg, 1},
+                               {kAttack, 4}, {kRelease, 40}});
+    plaitsAdd("Plaits Wavetbl", {{kModel, 13}, {kHarmonics, 30}, {kTimbre, 60}, {kMorph, 64}, {kLpg, 1},
+                                 {kAttack, 20}, {kSustain, 110}, {kRelease, 70}});
+    plaitsAdd("Plaits Chords", {{kModel, 14}, {kHarmonics, 40}, {kTimbre, 64}, {kMorph, 50}, {kLpg, 1},
+                                {kAttack, 30}, {kRelease, 90}});
+    plaitsAdd("Plaits Speech", {{kModel, 15}, {kHarmonics, 90}, {kTimbre, 64}, {kMorph, 40}, {kLpgDecay, 70}});
+    plaitsAdd("Plaits Swarm", {{kModel, 16}, {kHarmonics, 50}, {kTimbre, 64}, {kMorph, 70}, {kLpg, 1},
+                               {kAttack, 80}, {kRelease, 100}});
+    plaitsAdd("Plaits Noise", {{kModel, 17}, {kHarmonics, 50}, {kTimbre, 80}, {kMorph, 90}, {kLpgDecay, 56}});
+    plaitsAdd("Plaits Drops", {{kModel, 18}, {kHarmonics, 50}, {kTimbre, 64}, {kMorph, 70}, {kLpgDecay, 90}});
+    plaitsAdd("Plaits String", {{kModel, 19}, {kHarmonics, 40}, {kTimbre, 60}, {kMorph, 50}, {kLevel, 127}});
+    plaitsAdd("Plaits Modal", {{kModel, 20}, {kHarmonics, 50}, {kTimbre, 70}, {kMorph, 60}});
+    plaitsAdd("Plaits Kick", {{kModel, 21}, {kKeys, 0}, {kTune, -24}, {kHarmonics, 40}, {kTimbre, 50}, {kMorph, 60}});
+    plaitsAdd("Plaits Snare", {{kModel, 22}, {kKeys, 0}, {kTune, -10}, {kHarmonics, 50}, {kTimbre, 60}, {kMorph, 40}});
+    plaitsAdd("Plaits Hat", {{kModel, 23}, {kKeys, 0}, {kTune, 12}, {kHarmonics, 50}, {kTimbre, 80}, {kMorph, 30}});
+
+    // Rings. Resonators: 0 modal, 1 sympathetic strings, 2 string, 3 FM,
+    // 4 sympathetic strings in chords (Structure picks the chord), 5 string
+    // and reverb.
+    const auto ringsAdd = [&](const char* name, std::initializer_list<std::pair<Param, int>> set) {
+        Patch p;
+        snprintf(p.name, sizeof(p.name), "%s", name);
+        for (int i = 0; i < kParamCount; i++)
+            p.v[i] = static_cast<int16_t>(kParams[i].def);
+        p.v[kEngine] = kRings;
+        for (const auto& s : set)
+            p.v[s.first] = static_cast<int16_t>(s.second);
+        list.push_back(p);
+    };
+    ringsAdd("Rings Modal", {{kResonator, 0}, {kPolyphony, 2}, {kStructure, 40}, {kBrightness, 70}, {kDamping, 70},
+                             {kPosition, 30}});
+    ringsAdd("Rings Mallet", {{kResonator, 0}, {kPolyphony, 4}, {kStructure, 80}, {kBrightness, 50}, {kDamping, 50},
+                              {kPosition, 60}, {kLevel, 127}});
+    ringsAdd("Rings Sympath", {{kResonator, 1}, {kPolyphony, 2}, {kStructure, 60}, {kBrightness, 60}, {kDamping, 80},
+                               {kPosition, 50}});
+    ringsAdd("Rings Pluck", {{kResonator, 2}, {kPolyphony, 4}, {kStructure, 30}, {kBrightness, 60}, {kDamping, 60},
+                             {kPosition, 30}, {kLevel, 127}});
+    ringsAdd("Rings FM", {{kResonator, 3}, {kPolyphony, 2}, {kStructure, 50}, {kBrightness, 70}, {kDamping, 60},
+                          {kPosition, 40}});
+    ringsAdd("Rings Chords", {{kResonator, 4}, {kPolyphony, 1}, {kStructure, 40}, {kBrightness, 60}, {kDamping, 76},
+                              {kPosition, 50}});
+    ringsAdd("Rings Verb", {{kResonator, 5}, {kPolyphony, 2}, {kStructure, 50}, {kBrightness, 60}, {kDamping, 90},
+                            {kPosition, 70}});
     return list;
 }
 
@@ -244,6 +351,23 @@ void formatParam(int p, int v, char* out, int len)
             snprintf(out, len, h < 1 ? "%.2f Hz" : "%.1f Hz", h);
             break;
         }
+        case kEngineFormat:
+        {
+            static const char* const engines[kEngineCount] = {"Classic", "Plaits", "Rings"};
+            snprintf(out, len, "%s", engines[v < 0 || v >= kEngineCount ? 0 : v]);
+            break;
+        }
+        case kPlaitsFormat: snprintf(out, len, "%s", mi::plaitsModelName(v)); break;
+        case kRingsFormat: snprintf(out, len, "%s", mi::ringsModelName(v)); break;
+        case kLpgFormat: snprintf(out, len, "%s", v ? "Envelope" : "Pings"); break;
+        case kAuxFormat:
+            if (v == 0)
+                snprintf(out, len, "Out");
+            else if (v == 127)
+                snprintf(out, len, "Aux");
+            else
+                snprintf(out, len, "%d", v);
+            break;
         default: snprintf(out, len, "%d", v);
     }
 }
@@ -265,10 +389,53 @@ int presetByName(const char* name)
 //------------------------------------------------------------------------------
 // Voices
 
+Engine::Engine()
+{
+    for (PlaitsVoice& v : plaits)
+        v.dsp = new mi::PlaitsVoice;
+}
+
+Engine::~Engine()
+{
+    for (PlaitsVoice& v : plaits)
+        delete v.dsp;
+    for (mi::Rings* r : rings)
+        delete r;
+}
+
+namespace
+{
+// Velocity: at 0 every note the same; at 127 soft notes quiet.
+float velocityGain(const Patch* patch, int velocity)
+{
+    const float vel = velocity / 127.0f;
+    const float sens = patch->v[kVelocity] / 127.0f;
+    return (1 - sens) + sens * (0.1f + 0.9f * vel * vel);
+}
+// The note a patch plays, before the LFO and the bend.
+float keyNote(const int16_t* p, int note) { return (p[kKeys] ? note : 60) + p[kTune]; }
+float bendSemitones(float bend) { return 12.0f * log2f(bend); }
+} // namespace
+
 void Engine::noteOn(int strip, const Patch* patch, int note, int velocity)
 {
     if (!patch)
         return;
+    if (patch->v[kEngine] == kPlaits)
+    {
+        plaitsOn(strip, patch, note, velocity);
+        return;
+    }
+    if (patch->v[kEngine] == kRings)
+    {
+        if (strip < 0 || strip >= kStrips)
+            return;
+        if (!rings[strip])
+            rings[strip] = new mi::Rings;
+        ringsPatch[strip] = patch;
+        rings[strip]->strum(static_cast<float>(keyNote(patch->v, note) - patch->v[kTune]));
+        return;
+    }
     Voice* v = nullptr;
     for (Voice& c : voices)
         if (!c.on)
@@ -315,6 +482,13 @@ void Engine::noteOff(int strip, int note)
             v.env1.stage = v.env1.stage ? 3 : 0;
             v.env2.stage = v.env2.stage ? 3 : 0;
         }
+    for (PlaitsVoice& v : plaits)
+        if (v.on && v.held && v.strip == strip && v.note == note)
+        {
+            v.held = false;
+            v.env1.stage = v.env1.stage ? 3 : 0;
+        }
+    // Rings rings on: its notes end as Damping has them.
 }
 
 void Engine::release(int strip)
@@ -326,6 +500,12 @@ void Engine::release(int strip)
             v.env1.stage = v.env1.stage ? 3 : 0;
             v.env2.stage = v.env2.stage ? 3 : 0;
         }
+    for (PlaitsVoice& v : plaits)
+        if (v.on && v.strip == strip)
+        {
+            v.held = false;
+            v.env1.stage = v.env1.stage ? 3 : 0;
+        }
 }
 
 void Engine::stop(const Patch* patch)
@@ -333,6 +513,15 @@ void Engine::stop(const Patch* patch)
     for (Voice& v : voices)
         if (v.on && v.patch == patch)
             v.on = false;
+    for (PlaitsVoice& v : plaits)
+        if (v.on && v.patch == patch)
+            v.on = false;
+    for (int s = 0; s < kStrips; s++)
+        if (rings[s] && ringsPatch[s] == patch)
+        {
+            rings[s]->clear();
+            ringsPatch[s] = nullptr;
+        }
 }
 
 bool Engine::busy(int strip) const
@@ -340,7 +529,117 @@ bool Engine::busy(int strip) const
     for (const Voice& v : voices)
         if (v.on && v.strip == strip)
             return true;
-    return false;
+    for (const PlaitsVoice& v : plaits)
+        if (v.on && v.strip == strip)
+            return true;
+    return strip >= 0 && strip < kStrips && rings[strip] && ringsPatch[strip] && rings[strip]->ringing();
+}
+
+void Engine::plaitsOn(int strip, const Patch* patch, int note, int velocity)
+{
+    PlaitsVoice* v = nullptr;
+    for (PlaitsVoice& c : plaits)
+        if (!c.on)
+        {
+            v = &c;
+            break;
+        }
+    if (!v) // steal the oldest released, else the oldest
+    {
+        for (PlaitsVoice& c : plaits)
+            if (!c.held && (!v || c.age < v->age))
+                v = &c;
+        if (!v)
+            for (PlaitsVoice& c : plaits)
+                if (!v || c.age < v->age)
+                    v = &c;
+    }
+    mi::PlaitsVoice* dsp = v->dsp;
+    *v = PlaitsVoice();
+    v->dsp = dsp;
+    v->dsp->start();
+    v->on = true;
+    v->held = true;
+    v->strip = strip;
+    v->note = note;
+    v->patch = patch;
+    v->velocity = velocityGain(patch, velocity);
+    v->env1.stage = 1;
+    noise = noise * 1664525u + 1013904223u;
+    v->lfoPhase = (noise >> 8) / 16777216.0f;
+    v->age = ++ages;
+}
+
+void Engine::plaitsRender(PlaitsVoice& v, float* out, int frames, float bend)
+{
+    const int16_t* p = v.patch->v;
+    const float sr = static_cast<float>(sampleRate);
+    mi::PlaitsPatch pp;
+    pp.model = p[kModel];
+    pp.harmonics = p[kHarmonics] / 127.0f;
+    pp.timbre = p[kTimbre] / 127.0f;
+    pp.morph = p[kMorph] / 127.0f;
+    pp.decay = p[kLpgDecay] / 127.0f;
+    pp.colour = p[kLpgColour] / 127.0f;
+    pp.aux = p[kAux] / 127.0f;
+    pp.fmEnv = p[kPitchMod] / 64.0f;
+    pp.timbreEnv = p[kTimbreMod] / 64.0f;
+    pp.morphEnv = p[kMorphMod] / 64.0f;
+    pp.envLevel = p[kLpg] != 0;
+
+    const auto coef = [&](int t) { return expf(-6.9f / (seconds(t) * sr)); };
+    const float a1 = 1.0f / (seconds(p[kAttack]) * sr), d1 = coef(p[kDecay]), r1 = coef(p[kRelease]);
+    const float s1 = p[kSustain] / 127.0f;
+    const float lfoInc = hertz(p[kLfoRate]) / sr;
+    const float gain = p[kLevel] / 127.0f * 0.3f * v.velocity;
+
+    float mono[kControl];
+    for (int done = 0; done < frames; done += kControl)
+    {
+        const int n = frames - done < kControl ? frames - done : kControl;
+        // Env 1 and the LFO move a control block at a time, as Plaits' own
+        // parameters do (its blocks are 12 samples).
+        float level = 0;
+        for (int i = 0; i < n; i++)
+            level = envStep(v.env1.stage, v.env1.level, a1, d1, s1, r1);
+        v.lfoPhase += lfoInc * n;
+        v.lfoPhase -= floorf(v.lfoPhase);
+        const float note = keyNote(p, v.note) + sinf(2 * kPi * v.lfoPhase) * p[kVibrato] / 127.0f * 0.5f +
+                           bendSemitones(bend);
+        memset(mono, 0, sizeof(mono));
+        v.dsp->render(pp, note, v.held, level, mono, n, sampleRate);
+        for (int i = 0; i < n; i++)
+        {
+            out[2 * (done + i)] += mono[i] * gain;
+            out[2 * (done + i) + 1] += mono[i] * gain;
+        }
+        // Done when it's let go, its envelope has closed (if the envelope
+        // opens the LPG) and it's been quiet for 50 ms.
+        v.quiet = v.dsp->peak() < 2e-4f ? v.quiet + n : 0;
+        if (!v.held && (!pp.envLevel || v.env1.stage == 0) && v.quiet > sampleRate / 20)
+        {
+            v.on = false;
+            return;
+        }
+    }
+}
+
+void Engine::ringsRender(int strip, float* out, int frames, float bend)
+{
+    const int16_t* p = ringsPatch[strip]->v;
+    mi::RingsPatch rp;
+    rp.model = p[kResonator];
+    rp.polyphony = p[kPolyphony];
+    rp.structure = p[kStructure] / 127.0f;
+    rp.brightness = p[kBrightness] / 127.0f;
+    rp.damping = p[kDamping] / 127.0f;
+    rp.position = p[kPosition] / 127.0f;
+    float& lfo = ringsLfo[strip];
+    lfo += hertz(p[kLfoRate]) / sampleRate * frames;
+    lfo -= floorf(lfo);
+    // The tune, vibrato and bend move every string at once (Rings' tonic).
+    const float transpose = p[kTune] + sinf(2 * kPi * lfo) * p[kVibrato] / 127.0f * 0.5f + bendSemitones(bend);
+    rings[strip]->render(rp, transpose, p[kLevel] / 127.0f * 0.5f, out, frames, sampleRate);
 }
 
 void Engine::control(Voice& v, float bend)
@@ -380,6 +679,12 @@ void Engine::control(Voice& v, float bend)
 
 void Engine::render(int strip, float* out, int frames, float bend)
 {
+    for (PlaitsVoice& v : plaits)
+        if (v.on && v.strip == strip)
+            plaitsRender(v, out, frames, bend);
+    if (strip >= 0 && strip < kStrips && rings[strip] && ringsPatch[strip] && rings[strip]->ringing())
+        ringsRender(strip, out, frames, bend);
+
     const float sr = static_cast<float>(sampleRate);
     for (Voice& v : voices)
     {

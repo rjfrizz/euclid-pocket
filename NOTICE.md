@@ -19,6 +19,15 @@ EUCLID Pocket is not a port of the Polyend Tracker application, and is not
 affiliated with or endorsed by Polyend. "Polyend" and "Polyend Tracker" are
 trademarks of Polyend Sp. z o.o.
 
+## Plaits, Rings and Clouds (`external/mutable/`, Mutable Instruments)
+* **Source**: [pichenettes/eurorack](https://github.com/pichenettes/eurorack) and
+  [pichenettes/stmlib](https://github.com/pichenettes/stmlib) (commits in
+  `external/mutable/README.md`)
+* **Copyright**: Copyright 2012-2021 Emilie Gillet
+* **License**: MIT (the notice at the top of each file, and `external/mutable/stmlib/LICENSE`)
+
+EUCLID Pocket is not affiliated with or endorsed by Mutable Instruments.
+
 ## TinySoundFont (`external/tsf.h`)
 * **Copyright**: Copyright (C) 2017-2025 Bernhard Schelling; based on SFZero, Copyright (C) 2012 Steve Folta
 * **License**: MIT (statement in the file)

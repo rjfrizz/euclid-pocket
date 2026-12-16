@@ -932,17 +932,18 @@ const Row kFxRows[] = {
 };
 constexpr int kFxRowCount = sizeof(kFxRows) / sizeof(kFxRows[0]);
 
-// The Synth page's columns of the patch's settings (synth.h).
+// The Synth page's columns of the patch's settings (synth.h), by engine.
+// Engine is first in each, so changing it leaves the cursor where it is.
 struct SynthColumn
 {
     const char* title;
     int count;
-    int params[11];
+    int params[12];
 };
 const SynthColumn kSynthColumns[] = {
     {"Oscillators",
-     11,
-     {synth::kWaveA, synth::kLevelA, synth::kWaveB, synth::kPitchB, synth::kFineB, synth::kLevelB, synth::kFm,
+     12,
+     {synth::kEngine, synth::kWaveA, synth::kLevelA, synth::kWaveB, synth::kPitchB, synth::kFineB, synth::kLevelB, synth::kFm,
       synth::kFmEnv, synth::kNoise, synth::kDetune, synth::kWidth}},
     {"Pitch and filter",
      9,
@@ -954,7 +955,40 @@ const SynthColumn kSynthColumns[] = {
       synth::kSustain2, synth::kRelease2}},
     {"LFO and level", 5, {synth::kLfoRate, synth::kVibrato, synth::kLfoFilter, synth::kLevel, synth::kVelocity}},
 };
-constexpr int kSynthColumnCount = sizeof(kSynthColumns) / sizeof(kSynthColumns[0]);
+constexpr int kSynthColumnCount = sizeof(kSynthColumns) / sizeof(kSynthColumns[0]); // the most, and the page's slots
+const SynthColumn kPlaitsColumns[] = {
+    {"Plaits",
+     6,
+     {synth::kEngine, synth::kModel, synth::kHarmonics, synth::kTimbre, synth::kMorph, synth::kAux}},
+    {"Gate and envelope",
+     6,
+     {synth::kLpg, synth::kLpgDecay, synth::kLpgColour, synth::kPitchMod, synth::kTimbreMod, synth::kMorphMod}},
+    {"Env 1", 4, {synth::kAttack, synth::kDecay, synth::kSustain, synth::kRelease}},
+    {"Pitch and level",
+     6,
+     {synth::kTune, synth::kKeys, synth::kLfoRate, synth::kVibrato, synth::kLevel, synth::kVelocity}},
+};
+const SynthColumn kRingsColumns[] = {
+    {"Rings",
+     7,
+     {synth::kEngine, synth::kResonator, synth::kPolyphony, synth::kStructure, synth::kBrightness, synth::kDamping,
+      synth::kPosition}},
+    {"Pitch and level", 5, {synth::kTune, synth::kKeys, synth::kLfoRate, synth::kVibrato, synth::kLevel}},
+};
+struct SynthLayout
+{
+    const SynthColumn* columns;
+    int count;
+};
+SynthLayout synthLayout(const synth::Patch* patch)
+{
+    const int engine = patch ? patch->v[synth::kEngine] : synth::kClassic;
+    if (engine == synth::kPlaits)
+        return {kPlaitsColumns, static_cast<int>(sizeof(kPlaitsColumns) / sizeof(kPlaitsColumns[0]))};
+    if (engine == synth::kRings)
+        return {kRingsColumns, static_cast<int>(sizeof(kRingsColumns) / sizeof(kRingsColumns[0]))};
+    return {kSynthColumns, kSynthColumnCount};
+}
 
 const Row& rowAt(int column, int index) { return column == 0 ? kChannelRows[index] : kGlobalRows[index]; }
 int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount; }
@@ -2686,17 +2720,29 @@ void Ui::update(uint32_t ms)
 
 void Ui::synthAdjust(int delta, bool coarse)
 {
-    const int param = kSynthColumns[synthCol].params[synthRow];
-    const synth::ParamInfo& info = synth::paramInfo(param);
     P().lock();
     synth::Patch* patch = P().sound().stripPatch(stripOf(channel));
     if (patch)
     {
+        clampSynthCursor(patch);
+        const int param = synthLayout(patch).columns[synthCol].params[synthRow];
+        const synth::ParamInfo& info = synth::paramInfo(param);
         int v = patch->v[param] + delta * (coarse ? info.coarse : 1);
         v = v < info.lo ? info.lo : (v > info.hi ? info.hi : v);
+        if (param == synth::kEngine && v != patch->v[param])
+            P().sound().stopPatch(stripOf(channel)); // its notes from the old engine, silenced
         patch->v[param] = static_cast<int16_t>(v);
     }
     P().unlock();
+}
+
+void Ui::clampSynthCursor(const synth::Patch* patch)
+{
+    const SynthLayout l = synthLayout(patch);
+    if (synthCol >= l.count)
+        synthCol = l.count - 1;
+    if (synthRow >= l.columns[synthCol].count)
+        synthRow = l.columns[synthCol].count - 1;
 }
 
 const Ui::Row* Ui::currentRow()
@@ -3034,7 +3080,9 @@ void Ui::act(Button b, bool repeat)
             }
             else if (page == 4)
             {
-                const int n = kSynthColumns[synthCol].count;
+                const synth::Patch* patch = P().sound().stripPatch(stripOf(channel));
+                clampSynthCursor(patch);
+                const int n = synthLayout(patch).columns[synthCol].count;
                 synthRow = (synthRow - d + n) % n;
             }
             else
@@ -3059,9 +3107,11 @@ void Ui::act(Button b, bool repeat)
             }
             else if (page == 4)
             {
-                synthCol = (synthCol + d + kSynthColumnCount) % kSynthColumnCount;
-                if (synthRow >= kSynthColumns[synthCol].count)
-                    synthRow = kSynthColumns[synthCol].count - 1;
+                const synth::Patch* patch = P().sound().stripPatch(stripOf(channel));
+                const int n = synthLayout(patch).count;
+                clampSynthCursor(patch);
+                synthCol = (synthCol + d + n) % n;
+                clampSynthCursor(patch);
             }
             else if (page == 3)
             {
@@ -4397,14 +4447,20 @@ void Ui::drawSynth(Canvas& c)
         label(c, kMargin + 32, kPanelY + 60, buf, kText, kBody, Weight::bold);
         label(c, kMargin + 32, kPanelY + 104,
               "To use the synth, pick one of its sounds in Sound (Settings page): FM Piano, Bell, Acid,", kSoft, 20);
-        label(c, kMargin + 32, kPanelY + 134, "Warm Pad, Kick, Snare... They come after the SoundFont's presets.", kSoft,
-              20);
+        label(c, kMargin + 32, kPanelY + 134,
+              "Warm Pad, Kick, Plaits Pluck, Rings Modal... They come after the SoundFont's presets.", kSoft, 20);
         return;
     }
 
-    for (int col = 0; col < kSynthColumnCount; col++)
+    const SynthLayout layout = synthLayout(patch);
+    const bool classic = layout.columns == kSynthColumns;
+    if (synthCol >= layout.count)
+        synthCol = layout.count - 1;
+    if (synthRow >= layout.columns[synthCol].count)
+        synthRow = layout.columns[synthCol].count - 1;
+    for (int col = 0; col < layout.count; col++)
     {
-        const SynthColumn& sc = kSynthColumns[col];
+        const SynthColumn& sc = layout.columns[col];
         const int x0 = kMargin + col * (w + gap);
         const bool hereCol = col == synthCol;
         if (hereCol)
@@ -4418,19 +4474,47 @@ void Ui::drawSynth(Canvas& c)
             // Env 1 shapes the level, Env 2 the filter and FM.
             const synth::ParamInfo& info = synth::paramInfo(param);
             int top = kPanelY + 52 + i * kPanelLine;
-            if (col == 2 && i >= 4)
+            if (classic && col == 2 && i >= 4)
                 top += 34;
             drawCell(c, info.label, buf, x0, top, w, hereCol && i == synthRow);
         }
-        if (col == 2)
-        {
+        // Notes under a column: what the envelopes do; what an engine's
+        // controls are.
+        const int below = kPanelY + 52 + sc.count * kPanelLine + 20;
+        if (classic && col == 2)
             label(c, x0 + 18, kPanelY + 52 + 4 * kPanelLine + 17, "Env 1: level.  Env 2: filter, FM", kDim, 15);
+        else if (!classic && col == 0 && layout.columns == kPlaitsColumns)
+        {
+            label(c, x0 + 18, below, "Mutable Instruments Plaits:", kDim, 15);
+            label(c, x0 + 18, below + 22, "Harmonics, Timbre and Morph", kDim, 15);
+            label(c, x0 + 18, below + 44, "do what the model makes them", kDim, 15);
+        }
+        else if (!classic && col == 1 && layout.columns == kPlaitsColumns)
+        {
+            label(c, x0 + 18, below, "Pings: each note strikes the", kDim, 15);
+            label(c, x0 + 18, below + 22, "LPG, as LPG decay has it.", kDim, 15);
+            label(c, x0 + 18, below + 44, "Envelope: Env 1 opens it.", kDim, 15);
+            label(c, x0 + 18, below + 66, "Env >: the strike's sweep", kDim, 15);
+        }
+        else if (!classic && col == 2 && layout.columns == kPlaitsColumns)
+            label(c, x0 + 18, below, "With LPG Envelope", kDim, 15);
+        else if (!classic && col == 0 && layout.columns == kRingsColumns)
+        {
+            label(c, x0 + 18, below, "Mutable Instruments Rings:", kDim, 15);
+            label(c, x0 + 18, below + 22, "each note strikes it, its", kDim, 15);
+            label(c, x0 + 18, below + 44, "voices taking them in turn;", kDim, 15);
+            label(c, x0 + 18, below + 66, "Damping sets how long they", kDim, 15);
+            label(c, x0 + 18, below + 88, "ring. Symp. chords: Structure", kDim, 15);
+            label(c, x0 + 18, below + 110, "picks the chord", kDim, 15);
         }
     }
 
-    // Under the LFO: the sound, and whether it's been changed.
+    // In the last slot, under its column if there is one: the sound, and
+    // whether it's been changed.
     const int x3 = kMargin + 3 * (w + gap);
-    int y = kPanelY + 52 + 5 * kPanelLine + 40;
+    int y = layout.count > 3 ? kPanelY + 52 + layout.columns[3].count * kPanelLine + 40 : kPanelY + 26;
+    for (int slot = layout.count; slot < kSynthColumnCount; slot++) // empty cards in the slots left
+        c.rect(kMargin + slot * (w + gap), kPanelY, w, h, kCard, 16);
     label(c, x3 + 18, y, "Sound", kDim, 16);
     snprintf(buf, sizeof(buf), "%s", synth::preset(snd.stripSynthPreset(s)).name);
     fit(c, buf, w - 36, 24, Weight::bold);

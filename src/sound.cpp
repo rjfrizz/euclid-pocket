@@ -186,6 +186,9 @@ int Sound::monoSound(int i) const
 void Sound::loadSynth(int s, int preset)
 {
     synthPreset[s] = preset;
+    // Another engine: the old one's notes can't go on with these settings.
+    if (patches[s].v[synth::kEngine] != synth::preset(preset).v[synth::kEngine])
+        synths.stop(&patches[s]);
     patches[s] = synth::preset(preset);
 }
 
@@ -205,6 +208,12 @@ void Sound::resetPatch(int s)
 {
     if (s >= 0 && s < kStrips && synthPreset[s] >= 0)
         loadSynth(s, synthPreset[s]);
+}
+
+void Sound::stopPatch(int s)
+{
+    if (s >= 0 && s < kStrips)
+        synths.stop(&patches[s]);
 }
 
 void Sound::stopStrip(int s)

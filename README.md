@@ -30,6 +30,34 @@ so a Tracker set (`Sets/*.eus`) plays here.
   sets how much a note's velocity moves it: soft notes quieter and darker,
   hard ones louder and brighter (the FM and filter opening). Edits are saved
   with the set.
+
+  A patch's **Engine** (first on the Synth page) picks what makes the sound:
+  **Classic** (the above), or one of two Mutable Instruments modules, their
+  own code (Emilie Gillet's, MIT):
+  - **Plaits**, the macro oscillator: all 24 of its models (VA with a
+    filter, phase distortion, the three six-op FM banks, wave terrain,
+    string machine, chiptune, VA, waveshaper, two-op FM, grain, additive,
+    wavetable, chords, speech, swarm, noise, particles, string, modal, and
+    the bass drum, snare and hi-hat) with **Harmonics**, **Timbre** and
+    **Morph** as on the panel, and **Out / Aux** blending its two outputs.
+    A voice a note (16 of them). Its low-pass gate either **Pings** (each
+    note strikes it, **LPG decay** and **LPG colour** as the knobs; the
+    note's length doesn't matter) or follows **Envelope** (Env 1 opens it,
+    as if LEVEL were patched: held notes sustain). **Env >** pitch, timbre
+    and morph are the attenuverters with the internal envelope.
+  - **Rings**, the resonator: modal, sympathetic strings, string, FM,
+    sympathetic strings in chords (**Structure** picks the chord) and string
+    with reverb; **Structure**, **Brightness**, **Damping** and **Position**
+    as on the panel; **Polyphony** 1-4. Each note strikes it with its
+    internal exciter and its voices take the notes in turn; they ring as
+    Damping has them (a note's end and velocity don't change them).
+
+  Their presets come after the Classic ones: Plaits Pluck, VCF Bass, PD
+  Lead, DX Keys and Bass, Terrain, Strings, Chip, Fold, FM Bell, Grain,
+  Organ, Wavetbl, Chords, Speech, Swarm, Noise, Drops, String, Modal, Kick,
+  Snare, Hat; Rings Modal, Mallet, Sympath, Pluck, FM, Chords, Verb. (A Mono
+  channel reaches the first 48 sounds of its list: with no samples, the
+  Classic presets and Plaits' first 16.)
 - **Samples** (`.wav`, 16/24/32-bit or float, mono or stereo, any rate): put
   them in `samples/`, in folders. They're listed after the SoundFont's
   presets in the **Sound** row, and load when the app starts.
@@ -331,8 +359,8 @@ channels sharing a part share one), then **Effects** at the right: left /
 right moves along them, up / down through the settings.
 
 **Synth** edits the channel's synth sound (when its Sound is one of the
-synth's): four cards, left / right between them, A + D-pad to change a
-setting, A + B back to the preset.
+synth's): its engine's cards (Classic four, Plaits four, Rings two), left /
+right between them, A + D-pad to change a setting, A + B back to the preset.
 
 **Sets** has the 8 set slots and the scenes, as the Tracker keeps them:
 **A** (on letting go) loads a slot or launches a scene, **A + B** saves what's

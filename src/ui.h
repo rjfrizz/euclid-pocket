@@ -5,6 +5,11 @@
 #include <functional>
 #include <vector>
 
+namespace synth
+{
+struct Patch;
+}
+
 // The screen and the buttons, with no platform code: the SDL front end turns
 // keys and gamepad buttons into Button presses and draws through Canvas.
 //
@@ -283,11 +288,12 @@ class Ui
     bool performDir(Button b, bool repeat); // the D-pad while one's held
     void drawPerform(Canvas& c, int x, int y, int w, int h);
 
-    // Synth page: the column (oscillators, pitch and filter, envelopes, LFO)
-    // and row picked.
+    // Synth page: the column and row picked (the columns are the patch's
+    // engine's).
     int synthCol = 0;
     int synthRow = 0;
     void synthAdjust(int delta, bool coarse);
+    void clampSynthCursor(const synth::Patch* patch); // into its engine's columns
     void drawSynth(Canvas& c);
     void drawCell(Canvas& c, const char* label, const char* value, int x0, int top, int w, bool here);
 

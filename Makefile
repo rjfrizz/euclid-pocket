@@ -17,14 +17,30 @@ LDLIBS += -framework CoreMIDI -framework CoreFoundation
 endif
 
 SRC = src/main_sdl.cpp src/sdl_canvas.cpp src/ui.cpp src/player.cpp src/sound.cpp src/tsf_impl.cpp \
-      src/fx.cpp src/samples.cpp src/midi.cpp src/synth.cpp src/library.cpp \
+      src/fx.cpp src/samples.cpp src/midi.cpp src/synth.cpp src/library.cpp src/mutable_plaits.cpp src/mutable_rings.cpp \
       $(ENGINE)/euclid/euclidEngine.cpp $(ENGINE)/euclid/euclidSets.cpp
 OBJ = $(patsubst %.cpp,build/%.o,$(notdir $(SRC)))
 
+# Mutable Instruments' Plaits, Rings and Clouds (external/mutable, their own
+# code, unchanged): built as their desktop build does, with TEST, and kept
+# in their own folders (names like resources.cc repeat).
+MI = external/mutable
+MI_SRC = $(wildcard $(MI)/plaits/dsp/*.cc $(MI)/plaits/dsp/*/*.cc) $(MI)/plaits/resources.cc \
+         $(wildcard $(MI)/rings/dsp/*.cc) $(MI)/rings/resources.cc \
+         $(wildcard $(MI)/clouds/dsp/*.cc $(MI)/clouds/dsp/*/*.cc) $(MI)/clouds/resources.cc \
+         $(wildcard $(MI)/stmlib/dsp/*.cc) $(MI)/stmlib/utils/random.cc
+MI_OBJ = $(patsubst $(MI)/%.cc,build/mutable/%.o,$(MI_SRC))
+MI_FLAGS = -O2 -std=c++17 -DTEST -w -I$(MI)
+CXXFLAGS += -I$(MI)
+
 vpath %.cpp src $(ENGINE)/euclid
 
-euclid-pocket: $(OBJ)
-	$(CXX) $(CXXFLAGS) -o $@ $(OBJ) $(LDLIBS)
+euclid-pocket: $(OBJ) $(MI_OBJ)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJ) $(MI_OBJ) $(LDLIBS)
+
+build/mutable/%.o: $(MI)/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX) $(MI_FLAGS) -MMD -c -o $@ $<
 
 build/%.o: %.cpp | build
 	$(CXX) $(CXXFLAGS) -MMD -c -o $@ $<
@@ -38,6 +54,6 @@ run: euclid-pocket
 clean:
 	rm -rf build euclid-pocket
 
--include $(OBJ:.o=.d)
+-include $(OBJ:.o=.d) $(MI_OBJ:.o=.d)
 
 .PHONY: run clean

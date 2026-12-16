@@ -107,6 +107,7 @@ class Sound
     int stripSynthPreset(int strip) const { return synthPreset[strip]; }
     bool patchEdited(int strip) const;
     void resetPatch(int strip); // back to its preset
+    void stopPatch(int strip);  // silences the notes playing its patch (its engine changing)
 
     Mix& mix(int strip) { return mixes[strip]; }
     Fx& fx() { return effects; }
