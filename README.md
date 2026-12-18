@@ -181,10 +181,12 @@ taken as) at the bottom of the screen, for checking the mapping.
 | L1 / R1 | Q / E | previous / next channel |
 | L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets (L2 tapped) |
 | L2 held | 1 held | **Stack**: changes wait, and land together at the launch point when L2 is let go |
-| Select + D-pad | Tab + arrows | scene A (up), B (right), C (down), D (left), from any page |
-| Select + A | Tab + Z | back home from a scene |
+| Select + D-pad | Tab + arrows | the channel's notes: up an octave (up), down an octave (down), up a fifth (right), up a fourth (left), through its Transpose (an octave folded back past ±24) |
+| Select + X | Tab + A | the channel's notes the other way round (Order Back, or Fwd again) |
+| Select + Z | Tab + D | the channel's notes twice as fast (Division: 1/4 to 1/8, 1/8 to 1/16, 1/16 to 1/32, 1/8T to 1/16T); again: back |
+| Select + A | Tab + Z | the channel's notes back as they were before the first of these |
 | L2 + Select + D-pad | 1 + Tab + arrows | a move (A up, B right, C down, D left) into the stack |
-| Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + D-pad and Select + B act on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
+| Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + B acts on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
 | Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone). With no role picked, it first brings back a role the last Select + B took out |
 | Start | Return | play / stop |
 | Select + Start | Tab + Return | quit (saves) |
@@ -236,10 +238,9 @@ Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it
 
 Each setup also places the part in the mix, near or far: a melody louder,
 bright and fairly dry; a bed quieter, darker and wet; bass and drums dry.
-Roles are saved with the set, slots and projects. Scenes then work per role:
-holding Select, L1 / R1 picks the scope and the D-pad launches a scene for
-just those channels (a new melody over the same bed, or new harmony under
-the same melody); Home brings everything back.
+Roles are saved with the set, slots and projects. Mutes then work per role:
+holding Select, L1 / R1 picks the scope and Select + B takes those channels
+out (or brings them back).
 
 **Mode** (a channel's settings, and the Mode lane): SEQ (your notes),
 Random, Walk, Scale up, Scale up-down, Arp up, Arp up-down, and the scale
@@ -328,7 +329,7 @@ chords keep their shape.
 becomes what's playing and B, C and D each one meaningful change from it
 (Clones) or from the one before (Generations): pulses, rotation, the notes
 or mode, the chord, the octave, or the groove. The footer says what each
-changed; launch them with Select + the D-pad.
+changed; launch them on the Sets page.
 
 **Order** (the Notes editor's chip, and the Order lane) turns scales and
 arps as well as SEQ: Fwd as the mode says, Back descending (Scale up, Arp
@@ -382,9 +383,16 @@ right between them, A + D-pad to change a setting, A + B back to the preset.
 **Sets** has the 8 set slots and the scenes, as the Tracker keeps them:
 **A** (on letting go) loads a slot or launches a scene, **A + B** saves what's
 playing into it. Scenes A-D are snapshots of all 8 channels and the key;
-launching one lands at the launch point, and what was playing before is
-**Home** (A on it goes back; A + B keeps what's playing as home). A slot
-saves with its scenes, and loading it brings them.
+launching one lands at the launch point. **Home** is the set as it was
+saved (A on it plays it; A + B keeps what's playing as home).
+
+Loading a slot shows its scenes and home but doesn't play them: what's
+playing (set 1's scene A, say) plays on until you launch one of the new
+set's scenes or its Home, and its sounds and mix come with that. An empty
+slot loads too, with empty scenes: A + B on a scene saves what's playing
+into it, and the set (its home what was playing then). Scenes and home
+saved with A + B go straight into the loaded set; A + B on a slot saves
+what's playing as that set's home, with the scenes shown.
 
 While something waits for the launch point (an edit to a rhythm or the key,
 a key change, a scene or set), the header counts the beats to it. **Launch**

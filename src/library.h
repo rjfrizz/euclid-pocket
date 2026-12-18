@@ -17,10 +17,16 @@ class Engine;
 //   sets/set1.scn .. set8.scn       each slot's scenes
 //
 // Scenes A-D are snapshots of the 8 channels and the key. Recalling one
-// lands at the next launch point; what was playing before the first recall
-// is home, to go back to, and edits made in a scene don't change it (or the
-// scene, unless it's saved again). Loading a slot brings its scenes, and the
-// slot becomes home. Launch, freeze length and layer stay as they are.
+// lands at the next launch point; the set's home is what it was saved as
+// (or what was playing before its first scene), to go back to, and edits
+// made in a scene don't change it (or the scene, unless it's saved again).
+//
+// Loading a slot brings its scenes and its home but plays neither: what's
+// playing plays on (a scene of the last set, say) until one of the new
+// set's scenes, or its home, is launched. A slot with nothing saved loads
+// too, empty: a scene saved there makes it (its home what was playing).
+// Scenes and home saved (A + B) go straight into the loaded slot's files.
+// Launch, freeze length and layer stay as they are.
 //
 // The engine only: the Pocket's sounds and mix beside a slot (setN.pocket)
 // are the screen's to read and write.
@@ -37,8 +43,8 @@ bool boot();
 // scene is playing) and its scenes.
 void autosave();
 
-bool saveSlot(int slot); // 1-8
-bool loadSlot(int slot);
+bool saveSlot(int slot); // 1-8: what's playing as its home, and the scenes
+bool loadSlot(int slot); // its scenes and home, playing on as before
 bool slotExists(int slot);
 std::string slotPath(int slot, const char* extension); // ".eus", ".scn", ".pocket"
 int currentSlot();      // the slot the working state came from or went to, 0 if none
@@ -60,9 +66,11 @@ bool setScene(int scene, const uint8_t* image, size_t length);
 // A copy of the engine that plays nothing: for working on a set image
 // without touching what's playing.
 euclid::Engine& scratch();
-bool returnHome(); // false if no scene was playing
-bool keepAsHome(); // what's playing becomes home
-int activeScene(); // -1: home
+bool returnHome(); // false if home is playing, or the set has none
+bool keepAsHome(); // what's playing becomes home (saved into the loaded slot)
+bool hasHome();
+constexpr int kElsewhere = -2; // playing what was there before the set was loaded
+int activeScene(); // -1: home, 0-3 a scene, kElsewhere
 
 // After a set file is loaded some other way (the Set row): it's the new
 // home, its scenes stay, and it's no slot's.

@@ -1433,6 +1433,8 @@ void Ui::loadSet(int index)
     }
     setIndex = index;
     library::setLoaded();
+    forgetShapes();
+    pendingPocket = 0;
     // Saved here with its sounds and mix: those too.
     fs::path side = path;
     side.replace_extension(".pocket");
@@ -1521,23 +1523,61 @@ void Ui::saveSlot(int slot)
     std::ofstream c(library::slotPath(slot, ".pocket"));
     writeConfig(*this, c, false); // moves are the project's, not a set's
     scanFiles();
+    if (pendingPocket == slot)
+        pendingPocket = 0; // what's playing is its music now
     say("Saved set " + std::to_string(slot) + ", with its scenes");
 }
 
+// Loading shows the set's scenes; what's playing plays on, and the set's
+// sounds and mix wait with its music until one of its scenes (or its home)
+// is launched.
 void Ui::loadSlot(int slot)
 {
     if (stackRefuses())
         return;
-    heatStop(false);
     if (!library::loadSlot(slot))
-    {
-        say("Set " + std::to_string(slot) + " is empty");
         return;
-    }
     std::error_code ec;
-    if (fs::exists(library::slotPath(slot, ".pocket"), ec))
+    pendingPocket = fs::exists(library::slotPath(slot, ".pocket"), ec) ? slot : 0;
+    const std::string set = "Set " + std::to_string(slot);
+    if (library::activeScene() != library::kElsewhere)
+        say(set + ": already playing");
+    else if (!library::slotExists(slot))
+        say(set + " is empty: A + B on a scene saves what's playing into it");
+    else
+        say(set + " loaded: what's playing plays on until you launch one of its scenes or Home");
+}
+
+void Ui::forgetShapes()
+{
+    for (Shaped& sh : shaped)
+        sh.on = false;
+}
+
+// The loaded set's sounds and mix, when its music first plays.
+void Ui::applyPendingPocket()
+{
+    if (pendingPocket == 0)
+        return;
+    const int slot = pendingPocket;
+    pendingPocket = 0;
+    std::error_code ec;
+    if (slot == library::currentSlot() && fs::exists(library::slotPath(slot, ".pocket"), ec))
         applyConfig(*this, readConfig(library::slotPath(slot, ".pocket")));
-    say("Set " + std::to_string(slot) + (P().isPlaying() ? " at the launch point" : ""));
+}
+
+// A scene or home saved into a slot that has no sounds and mix beside it
+// yet: what's playing, theirs.
+void Ui::savePocketIfMissing(bool always)
+{
+    const int slot = library::currentSlot();
+    std::error_code ec;
+    if (slot < 1 || (!always && fs::exists(library::slotPath(slot, ".pocket"), ec)))
+        return;
+    std::ofstream c(library::slotPath(slot, ".pocket"));
+    writeConfig(*this, c, false);
+    if (pendingPocket == slot)
+        pendingPocket = 0; // what's playing is the set's now
 }
 
 // Projects: projects/NAME/Euclid holds the sets (library) and, as
@@ -1603,6 +1643,8 @@ void Ui::openProject(const std::string& name)
     project = name;
     scanFiles();
     setIndex = -1;
+    forgetShapes();
+    pendingPocket = 0;
     say("Opened " + name + (P().isPlaying() ? " at the launch point" : "") + "; what was here is in sets/Previous");
 }
 
@@ -1617,6 +1659,8 @@ void Ui::newProject()
     }
     library::newProject();
     clearMoves();
+    forgetShapes();
+    pendingPocket = 0;
     project.clear();
     scanFiles();
     setIndex = -1;
@@ -1631,16 +1675,26 @@ void Ui::scene(int s, bool save)
     if (!save)
         heatStop(false);
     const char letter = static_cast<char>('A' + s);
+    const int slot = library::currentSlot();
     if (save)
     {
-        library::saveScene(s);
-        say(std::string("Scene ") + letter + " saved");
+        if (!library::saveScene(s))
+        {
+            say(std::string("Couldn't save scene ") + letter);
+            return;
+        }
+        savePocketIfMissing(false);
+        say(std::string("Scene ") + letter + " saved" + (slot ? " into set " + std::to_string(slot) : ""));
     }
     else if (sceneScope != 0 && scopeMask() == 0)
         say(std::string("No channel is ") + kScopeNames[sceneScope] + ": give channels a Role (Settings)");
     else if (library::recallSceneFor(s, scopeMask()))
+    {
+        applyPendingPocket();
+        forgetShapes(); // the channels are the scene's now
         say(std::string("Scene ") + letter + (sceneScope ? std::string(" for ") + kScopeNames[sceneScope] : "") +
             (P().isPlaying() ? " at the launch point" : ""));
+    }
     else
         say(std::string("Scene ") + letter + " is empty: A + B on it saves what's playing");
 }
@@ -2572,6 +2626,89 @@ void Ui::clearMoves()
     returns.clear();
 }
 
+// Select + the D-pad, X, Z and A: the selected channel's notes moved up a
+// fourth, a fifth or an octave (its Transpose, so every mode, in exact
+// intervals), played the other way round (Order) or twice as fast
+// (Division); the first of them keeps how it was, for Select + A.
+void Ui::shapeNotes(Button b)
+{
+    const int ch = channel;
+    Shaped& was = shaped[ch];
+    Expression x = E().getExpression(ch);
+    const Rhythm r = E().getRhythm(ch);
+    const std::string who = "Channel " + std::to_string(ch + 1) + ": ";
+    if (b == Button::a)
+    {
+        if (!was.on)
+        {
+            say(who + "nothing to put back (Select + the pad, X or Z change its notes)");
+            return;
+        }
+        x.transpose = was.transpose;
+        E().setExpression(ch, x);
+        E().setDirection(ch, static_cast<NoteDirection>(was.direction));
+        E().setDivision(ch, static_cast<Division>(was.division));
+        was.on = false;
+        say(who + "back as it was");
+        return;
+    }
+    if (!was.on)
+    {
+        was.on = true;
+        was.transpose = x.transpose;
+        was.direction = static_cast<uint8_t>(r.direction);
+        was.division = static_cast<uint8_t>(r.division);
+    }
+    char buf[96];
+    if (b == Button::x)
+    {
+        const NoteDirection d = r.direction == NoteDirection::backward ? NoteDirection::forward : NoteDirection::backward;
+        E().setDirection(ch, d);
+        say(who + (d == NoteDirection::backward ? "the other way round" : "forward again"));
+        return;
+    }
+    if (b == Button::z)
+    {
+        auto faster = [](Division d) {
+            switch (d)
+            {
+                case Division::d1_4: return Division::d1_8;
+                case Division::d1_8: return Division::d1_16;
+                case Division::d1_16: return Division::d1_32;
+                case Division::d1_8T: return Division::d1_16T;
+                default: return d;
+            }
+        };
+        const Division base = static_cast<Division>(was.division);
+        if (r.division != base && r.division == faster(base))
+        {
+            E().setDivision(ch, base);
+            say(who + "back to its speed");
+        }
+        else if (faster(r.division) != r.division)
+        {
+            E().setDivision(ch, faster(r.division));
+            say(who + "twice as fast");
+        }
+        else
+            say(who + "already as fast as it goes");
+        return;
+    }
+    // Pitch: semitones onto Transpose, kept within its two octaves either
+    // way (an octave folded back if it would go past).
+    const int by = b == Button::up ? 12 : (b == Button::down ? -12 : (b == Button::right ? 7 : 5));
+    int t = x.transpose + by;
+    while (t > kMaxTranspose)
+        t -= 12;
+    while (t < -kMaxTranspose)
+        t += 12;
+    x.transpose = static_cast<int8_t>(t);
+    E().setExpression(ch, x);
+    const char* what = by == 12 ? "up an octave" : (by == -12 ? "down an octave" : (by == 7 ? "up a fifth" : "up a fourth"));
+    snprintf(buf, sizeof(buf), "%s (transposed %+d)", what, t);
+    say(who + buf);
+}
+
 void Ui::home(bool keep)
 {
     if (stackRefuses())
@@ -2579,10 +2716,26 @@ void Ui::home(bool keep)
     if (!keep)
         heatStop(false);
     if (keep)
-        say(library::keepAsHome() ? "What's playing is home now" : "Already home");
+    {
+        if (!library::keepAsHome())
+        {
+            say("Couldn't keep what's playing as home");
+            return;
+        }
+        savePocketIfMissing(true);
+        const int slot = library::currentSlot();
+        say(std::string("What's playing is home now") + (slot ? " (saved into set " + std::to_string(slot) + ")" : ""));
+    }
+    else if (library::returnHome())
+    {
+        applyPendingPocket();
+        forgetShapes(); // the channels are the scene's now
+        say(std::string("Home") + (P().isPlaying() ? " at the launch point" : ""));
+    }
+    else if (library::activeScene() == -1)
+        say("Already home");
     else
-        say(library::returnHome() ? std::string("Home") + (P().isPlaying() ? " at the launch point" : "")
-                                  : "Already home");
+        say("This set has no home yet: A + B on Home keeps what's playing as it");
 }
 
 
@@ -2646,7 +2799,7 @@ void Ui::release(Button b)
     if (!held[i])
         return;
     held[i] = false;
-    // The scope lasts only while Select is held: let go, and scenes and
+    // The scope lasts only while Select is held: let go, and Select + B's
     // mutes are for every channel again.
     if (b == Button::select)
         sceneScope = 0;
@@ -2661,7 +2814,12 @@ void Ui::release(Button b)
         stackEnd();
         return;
     }
-    performRelease(b);
+    // Only a press that started Fill, Freeze or Heat (not Select + X...).
+    if (performing[i])
+    {
+        performing[i] = false;
+        performRelease(b);
+    }
     if (b == Button::b && bArmed)
     {
         bArmed = false;
@@ -3016,28 +3174,27 @@ void Ui::adjust(int delta, bool coarse)
 void Ui::act(Button b, bool repeat)
 {
     const bool editing = held[static_cast<int>(Button::a)];
-    // Select + D-pad: scenes A-D from any page; Select + A: home.
+    // Select + D-pad, X, Z: the selected channel's notes transformed (up an
+    // octave, a fifth, a fourth; down an octave; the other way round; twice
+    // as fast); Select + A: back as they were. (Scenes are the Sets page's.)
     if (held[static_cast<int>(Button::select)] && !repeat)
     {
         const int s = b == Button::up ? 0 : (b == Button::right ? 1 : (b == Button::down ? 2 : (b == Button::left ? 3 : -1)));
-        if (s >= 0)
+        if (s >= 0 && stacking)
         {
-            if (stacking)
-                playMove(s); // L2 + Select + the D-pad: a move into the stack
-            else
-                scene(s, false);
+            playMove(s); // L2 + Select + the D-pad: a move into the stack
             return;
         }
-        if (b == Button::a)
+        if (s >= 0 || b == Button::x || b == Button::z || b == Button::a)
         {
             setsArmed = false;
-            home(false);
+            shapeNotes(b);
             return;
         }
         if (b == Button::l1 || b == Button::r1)
         {
             sceneScope = (sceneScope + (b == Button::r1 ? 1 : 5)) % 6;
-            say(std::string("While Select is held, scenes and Select + B for: ") + kScopeNames[sceneScope]);
+            say(std::string("While Select is held, Select + B for: ") + kScopeNames[sceneScope]);
             return;
         }
         if (b == Button::b)
@@ -3092,6 +3249,7 @@ void Ui::act(Button b, bool repeat)
     }
     if (!repeat && perform(b))
     {
+        performing[static_cast<int>(b)] = true;
         performPress(b);
         return;
     }
@@ -3769,9 +3927,10 @@ void Ui::drawHeader(Canvas& c)
     // bar, and the level.
     if (held[static_cast<int>(Button::select)])
     {
-        // Select held: the scenes it reaches with the D-pad, and for whom.
-        char sel[80];
-        snprintf(sel, sizeof(sel), "^A >B vC <D  A home  B mute   for %s (L1 R1)", kScopeNames[sceneScope]);
+        // Select held: what it does to the channel's notes, and whose
+        // mute Select + B is.
+        char sel[96];
+        snprintf(sel, sizeof(sel), "^v 8ve  >5th <4th  X rev  Z x2  A undo  B mute %s", kScopeNames[sceneScope]);
         c.rect(868, by, kWidth - kMargin - 10 - 868, bs, kAccent, 12, 46);
         label(c, 868 + (kWidth - kMargin - 10 - 868) / 2, cy, sel, kAccent, 14, Weight::bold, Align::center);
     }
@@ -4676,9 +4835,12 @@ void Ui::drawSets(Canvas& c)
         const int x = kMargin + 20 + col * (tw + gap), y = kPanelY + 56 + row * (th + gap);
         const bool exists = library::slotExists(i + 1);
         const bool isCur = cur == i + 1;
-        const bool edited = isCur && library::editedSinceSlot();
+        const bool waiting = isCur && library::activeScene() == library::kElsewhere;
+        const bool edited = isCur && !waiting && library::editedSinceSlot();
         snprintf(buf, sizeof(buf), "Set %d", i + 1);
-        const char* sub = isCur ? (edited ? "Loaded, changed" : "Loaded") : (exists ? "Saved" : "Empty");
+        const char* sub = isCur ? (waiting ? (exists ? "Loaded, not playing" : "Loaded, empty")
+                                           : (edited ? "Playing, changed" : "Playing"))
+                                : (exists ? "Saved" : "Empty");
         tile(x, y, tw, th, setsCol == col && setsRow == row, isCur ? kAccent : kStep, isCur ? 40 : 255, buf, sub,
              edited ? kPulse : (isCur ? kAccent : (exists ? kSoft : kDim)));
     }
@@ -4729,15 +4891,20 @@ void Ui::drawSets(Canvas& c)
     else
     {
         char sub[48];
-        snprintf(sub, sizeof(sub), sceneScope ? "for %s, while Select is held" : "land at the launch point",
-                 kScopeNames[sceneScope]);
+        const int slot = library::currentSlot();
+        if (slot)
+            snprintf(sub, sizeof(sub), "set %d's, at the launch point", slot);
+        else
+            copyText(sub, sizeof(sub), "land at the launch point");
         label(c, scX + 116, kPanelY + 28, sub, kDim, 15);
     }
     const int playing = library::activeScene();
     const int sw = (scW - 40 - gap) / 2, homeH = 96, sh = (h - 64 - 20 - homeH - 2 * gap) / 2;
-    tile(scX + 20, kPanelY + 56, scW - 40, homeH, setsCol >= 4 && setsRow == 0, playing < 0 ? kAccent : kStep,
-         playing < 0 ? 40 : 255, "Home", playing < 0 ? "Playing" : "What played before the scene",
-         playing < 0 ? kAccent : kSoft);
+    const bool atHome = playing == -1;
+    tile(scX + 20, kPanelY + 56, scW - 40, homeH, setsCol >= 4 && setsRow == 0, atHome ? kAccent : kStep,
+         atHome ? 40 : 255, "Home",
+         atHome ? "Playing" : (library::hasHome() ? "The set as saved" : "Empty: A + B keeps what's playing"),
+         atHome ? kAccent : (library::hasHome() ? kSoft : kDim));
     for (int s = 0; s < library::kScenes; s++)
     {
         const int col = s % 2, row = s / 2 + 1;
@@ -4813,15 +4980,15 @@ void Ui::drawHelp(Canvas& c)
           {"Z  (R stick)", "heat; down: cool, up: heat"},
           {"L2 (hold)", "stack: changes land together"},
           {"", "Changes land at the launch point"}}},
-        {"Scenes and roles",
+        {"Notes, roles, scenes",
          7,
-         {{"Select + pad", "scene ^A  >B  vC  <D"},
-          {"Select + A", "back home"},
-          {"Select + L1 / R1", "only a role, while Select is held"},
+         {{"Select + pad", "notes ^ up 8ve, v down, > 5th, < 4th"},
+          {"Select + X / Z", "notes reversed / twice as fast"},
+          {"Select + A", "the notes back as they were"},
+          {"Select + L1 / R1", "Select + B for one role, while held"},
           {"Select + B", "mute the scope; again: back in"},
           {"L2 + Select + pad", "a move into the stack"},
-          {"Sets page", "8 set slots, scenes A-D, Home"},
-          {"Settings", "Project, Save project"}}},
+          {"Sets page", "load a set; launch its scenes, Home"}}},
     };
 
     const int x0 = kMargin, y0 = kChannelsY - 4, w = kWidth - 2 * kMargin, h = kHeight - 40 - y0;
@@ -4973,7 +5140,7 @@ void Ui::drawFooter(Canvas& c)
                                                 {"L1  R1", "channel"},     {"L2  R2", "page"},
                                                 {"Start", "play"}};
     static const char* const setHints[][2] = {{"A", "load / launch"},     {"A + B", "save here"},
-                                              {"Select + Pad", "scenes A-D"}, {"Select + A", "home"},
+                                              {"Load", "plays on till launched"}, {"L1  R1", "channel"},
                                               {"Start", "play"}};
     const int count = page == 2 ? 6 : (page >= 3 ? 5 : 7);
     for (int i = 0; i < count; i++)

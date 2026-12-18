@@ -307,8 +307,24 @@ class Ui
     bool setsArmed = false;
     void saveSlot(int slot);
     void loadSlot(int slot);
+    int pendingPocket = 0; // a loaded slot whose sounds and mix wait for its music
+    void applyPendingPocket();
+    void savePocketIfMissing(bool always);
     void scene(int s, bool save);
     void home(bool keep);
+    // Select + the pad, X, Z, A: the selected channel's notes transformed,
+    // and put back (how they were before the first).
+    struct Shaped
+    {
+        bool on = false;
+        int8_t transpose = 0;
+        uint8_t direction = 0; // euclid::NoteDirection
+        uint8_t division = 0;  // euclid::Division
+    };
+    Shaped shaped[8];
+    void shapeNotes(Button b);
+    void forgetShapes();
+    bool performing[static_cast<int>(Button::count)] = {}; // Fill, Freeze, Heat started by this press
     void setsAction(bool save);
     void drawSets(Canvas& c);
 

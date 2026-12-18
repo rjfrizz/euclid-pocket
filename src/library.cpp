@@ -25,7 +25,7 @@ uint8_t sceneImage[kScenes][kSetFileSize];
 uint16_t sceneLength[kScenes] = {};
 uint8_t homeImage[kSetFileSize];
 uint16_t homeLength = 0;
-int playing = -1;
+int playing = -1; // -1 home, a scene, or kElsewhere
 
 // Scenes file (the Tracker's, version 1):
 //   'E' 'U' 'S' 'N', version (1), scene count (4), 2 reserved
@@ -259,9 +259,9 @@ bool boot()
 void autosave()
 {
     uint8_t buf[kSetFileSize];
-    size_t n = kSetFileSize;
-    if (playing >= 0 && homeLength == kSetFileSize)
-        memcpy(buf, homeImage, kSetFileSize);
+    size_t n = homeLength;
+    if (playing != -1 && homeLength > 0)
+        memcpy(buf, homeImage, homeLength);
     else
         n = serializeSet(E(), static_cast<uint8_t>(slotOfState), buf, sizeof(buf));
     if (n)
@@ -278,6 +278,10 @@ bool saveSlot(int slot)
     if (!n || !writeFile(slotPath(slot, ".eus"), buf, n))
         return false;
     writeScenes(slotPath(slot, ".scn"));
+    // What's playing is its home now.
+    memcpy(homeImage, buf, n);
+    homeLength = static_cast<uint16_t>(n);
+    playing = -1;
     slotOfState = slot;
     changeAtSlot = E().getChangeCount();
     autosave(); // so the working copy remembers its slot
@@ -286,14 +290,46 @@ bool saveSlot(int slot)
 
 bool loadSlot(int slot)
 {
-    if (slot < 1 || slot > kSlots || !readSet(slotPath(slot, ".eus"), nullptr))
+    if (slot < 1 || slot > kSlots)
         return false;
+    // Its home, checked (in the engine that plays nothing), not played.
+    std::vector<uint8_t> b;
+    homeLength = 0;
+    if (readFile(slotPath(slot, ".eus"), b) && !b.empty() && b.size() <= kSetFileSize &&
+        deserializeSet(scratch(), b.data(), b.size()))
+    {
+        memcpy(homeImage, b.data(), b.size());
+        homeLength = static_cast<uint16_t>(b.size());
+    }
     readScenes(slotPath(slot, ".scn")); // none there: no scenes
-    playing = -1; // a loaded set is the new home
+    // The same set again, while its home or a scene plays: still that.
+    if (slot != slotOfState || playing == kElsewhere)
+        playing = kElsewhere;
     slotOfState = slot;
     changeAtSlot = E().getChangeCount();
     return true;
 }
+
+namespace
+{
+// A scene or home saved: into the loaded slot's files at once. A slot with
+// nothing saved gets its home too, what's playing.
+void saveIntoSlot()
+{
+    if (slotOfState < 1)
+        return;
+    std::error_code ec;
+    if (!fs::exists(slotPath(slotOfState, ".eus"), ec))
+    {
+        if (homeLength == 0)
+            homeLength = static_cast<uint16_t>(
+                serializeSet(E(), static_cast<uint8_t>(slotOfState), homeImage, sizeof(homeImage), true));
+        if (homeLength)
+            writeFile(slotPath(slotOfState, ".eus"), homeImage, homeLength);
+    }
+    writeScenes(slotPath(slotOfState, ".scn"));
+}
+} // namespace
 
 bool slotExists(int slot)
 {
@@ -310,6 +346,8 @@ bool saveScene(int s, bool withProgression)
         return false;
     const size_t n = serializeSet(E(), 0, sceneImage[s], sizeof(sceneImage[s]), withProgression);
     sceneLength[s] = static_cast<uint16_t>(n);
+    if (n > 0)
+        saveIntoSlot();
     return n > 0;
 }
 
@@ -318,7 +356,7 @@ bool recallScene(int s)
     if (s < 0 || s >= kScenes || sceneLength[s] == 0)
         return false;
     // Leaving home: keep it to come back to, with what's playing.
-    if (playing < 0)
+    if (playing == -1)
     {
         homeLength = static_cast<uint16_t>(
             serializeSet(E(), static_cast<uint8_t>(slotOfState), homeImage, sizeof(homeImage), true));
@@ -337,7 +375,7 @@ bool recallSceneFor(int s, uint8_t mask)
         return recallScene(s);
     if (s < 0 || s >= kScenes || sceneLength[s] == 0 || mask == 0)
         return false;
-    if (playing < 0)
+    if (playing == -1)
     {
         homeLength = static_cast<uint16_t>(
             serializeSet(E(), static_cast<uint8_t>(slotOfState), homeImage, sizeof(homeImage), true));
@@ -419,19 +457,30 @@ Engine& scratch()
 
 bool returnHome()
 {
-    if (playing < 0)
+    if (playing == -1 || homeLength == 0)
         return false;
-    playing = -1;
-    return homeLength > 0 && loadImage(homeImage, homeLength);
-}
-
-bool keepAsHome()
-{
-    if (playing < 0)
+    if (!loadImage(homeImage, homeLength))
         return false;
     playing = -1;
     return true;
 }
+
+bool keepAsHome()
+{
+    const size_t n = serializeSet(E(), static_cast<uint8_t>(slotOfState), homeImage, sizeof(homeImage), true);
+    if (!n)
+        return false;
+    homeLength = static_cast<uint16_t>(n);
+    playing = -1;
+    if (slotOfState >= 1)
+    {
+        writeFile(slotPath(slotOfState, ".eus"), homeImage, homeLength);
+        writeScenes(slotPath(slotOfState, ".scn"));
+    }
+    return true;
+}
+
+bool hasHome() { return playing == -1 || homeLength > 0; }
 
 int activeScene() { return playing; }
 
