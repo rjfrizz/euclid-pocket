@@ -1,6 +1,7 @@
 #include "sound.h"
 
 #include "mutable.h"
+#include "recorder.h"
 #include "tsf.h"
 
 #include <math.h>
@@ -402,6 +403,12 @@ void Sound::renderBlock(float* out, int frames)
     memset(reverbIn, 0, bytes);
     memset(delayIn, 0, bytes);
     memset(cloudsIn, 0, bytes);
+    // Recording: each recorded strip's block (silence unless it plays).
+    const bool recording = rec.recording();
+    if (recording)
+        for (int s : rec.strips)
+            if (s >= 0 && s < kStrips)
+                memset(recStrip[s], 0, bytes);
 
     bool busy[kStrips] = {};
     for (int s = 0; s < kStrips; s++)
@@ -447,6 +454,11 @@ void Sound::renderBlock(float* out, int frames)
             reverbIn[2 * i + 1] += r * rs;
             delayIn[2 * i] += l * ds;
             delayIn[2 * i + 1] += r * ds;
+            if (recording)
+            {
+                recStrip[s][2 * i] = l;
+                recStrip[s][2 * i + 1] = r;
+            }
             cloudsIn[2 * i] += l * cs;
             cloudsIn[2 * i + 1] += r * cs;
             const float a = fmaxf(fabsf(l), fabsf(r));
@@ -480,6 +492,17 @@ void Sound::renderBlock(float* out, int frames)
     for (int i = 0; i < 2 * frames; i++)
         out[i] *= master;
     limiter.process(out, frames);
+
+    if (recording)
+    {
+        for (size_t k = 0; k < rec.strips.size(); k++)
+        {
+            const int s = rec.strips[k];
+            if (s >= 0 && s < kStrips)
+                rec.push(static_cast<int>(k) + 1, recStrip[s], frames);
+        }
+        rec.push(0, out, frames); // the mix last: it counts the tail down
+    }
 }
 
 //------------------------------------------------------------------------------

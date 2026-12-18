@@ -91,4 +91,7 @@ void newProject();                              // the slots and scenes emptied,
 // gate...) at once and only its rhythm and key at the launch point; this
 // turns them off for the load, as the Tracker has them unless Shift is held.
 bool loadSet(const uint8_t* image, size_t length, uint8_t* slot = nullptr);
+// The music of a set image (undo's), as a scene's: launch, freeze length
+// and layer stay.
+bool restore(const uint8_t* image, size_t length);
 } // namespace library

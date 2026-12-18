@@ -97,6 +97,16 @@ A part's **Out** (Mixer page) sends its notes, CCs and pitch bend **Here**
 timed to the sample, so external sounds line up with the internal ones.
 Bluetooth adds roughly 10-20 ms with some jitter; USB is tighter.
 
+**Record** (Settings, right column) set to With Start: Start then records
+until you stop, and the header shows REC and the time. Each take goes in
+`recordings/<date> <time>/` in the app's folder: `mix.wav`, the stereo
+master as you hear it, and a file for each strip a playing channel uses
+(`ch1 Bass.wav`, `ch3+4 Pads.wav` when channels share a part), with its
+volume and pan but before the reverb, delay and Clouds. All are 24-bit,
+48 kHz, the same length, and start together, so they line up in a DAW;
+they run on 2 seconds after stop for the effects to ring out. Only the
+app's own sound is recorded, not what a MIDI device plays.
+
 No SoundFont comes with the app: it starts on the built-in synth, with
 `assets/sets/tracker-current.eus` copied into `sets/` on first run. For
 piano or GM sounds, add a free SoundFont to `sounds/`, such as
@@ -184,7 +194,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Select + D-pad | Tab + arrows | the channel's notes: up an octave (up), down an octave (down), up a fifth (right), up a fourth (left), through its Transpose (an octave folded back past ±24) |
 | Select + X | Tab + A | the channel's notes the other way round (Order Back, or Fwd again) |
 | Select + Z | Tab + D | the channel's notes twice as fast (Division: 1/4 to 1/8, 1/8 to 1/16, 1/16 to 1/32, 1/8T to 1/16T); again: back |
-| Select + A | Tab + Z | the channel's notes back as they were before the first of these |
+| Select + A | Tab + Z | undo: the music as it was before the last edit (notes, rhythms, lanes, key, scenes launched, these transforms), up to 32 steps back, landing at the launch point; sounds and the mix aren't in it |
 | L2 + Select + D-pad | 1 + Tab + arrows | a move (A up, B right, C down, D left) into the stack |
 | Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + B acts on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
 | Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone). With no role picked, it first brings back a role the last Select + B took out |

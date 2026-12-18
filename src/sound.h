@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fx.h"
+#include "recorder.h"
 #include "samples.h"
 #include "synth.h"
 
@@ -149,6 +150,9 @@ class Sound
     // Interleaved stereo.
     void render(float* out, int frames);
 
+    // The recorder: the mix, and the strips it names (Recorder::strips).
+    Recorder& recorder() { return rec; }
+
   private:
     static constexpr int kBlock = 256;
 
@@ -172,6 +176,8 @@ class Sound
     Reverb reverb;
     Delay delay;
     mi::Clouds* clouds = nullptr;
+    Recorder rec;
+    float recStrip[kStrips][2 * kBlock]; // each strip's block, for the recorder
     Limiter limiter;
     float peaks[kStrips] = {};
     float strip[2 * kBlock], reverbIn[2 * kBlock], delayIn[2 * kBlock], cloudsIn[2 * kBlock];

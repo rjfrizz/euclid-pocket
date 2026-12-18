@@ -26,6 +26,7 @@ class Player
     void play();
     void stop();
     bool isPlaying() const { return playing; }
+    int getSampleRate() const { return sampleRate; }
 
     float getTempo() const { return tempo; }
     void setTempo(float bpm);

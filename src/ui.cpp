@@ -9,6 +9,8 @@
 #include "synth.h"
 
 #include <algorithm>
+#include <cctype>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -507,6 +509,10 @@ const Row kGlobalRows[] = {
      0, 0, 1, [](Ui& u) { return static_cast<int>(u.midiChoices().size()) - 1; }, true},
     {"Clock out", [](Ui&) { return P().clockOut() ? 1 : 0; }, [](Ui&, int v) { P().setClockOut(v != 0); },
      fmtOnOff, 0, 1, 1},
+    // Record: armed, Start records the mix and each playing channel until
+    // it's stopped (recordings/, Ui::startRecording).
+    {"Record", [](Ui& u) { return u.recordArmed ? 1 : 0; }, [](Ui& u, int v) { u.recordArmed = v != 0; },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "With Start" : "Off"); }, 0, 1, 1},
     // Face buttons: by position (the bottom one is A, as on the Classic),
     // or by label (A / B and X / Y swapped, for the Nova's labels). Changes
     // at once, so the A held to change it may now be B: letting go still
@@ -1645,6 +1651,7 @@ void Ui::openProject(const std::string& name)
     setIndex = -1;
     forgetShapes();
     pendingPocket = 0;
+    forgetUndo();
     say("Opened " + name + (P().isPlaying() ? " at the launch point" : "") + "; what was here is in sets/Previous");
 }
 
@@ -1661,6 +1668,7 @@ void Ui::newProject()
     clearMoves();
     forgetShapes();
     pendingPocket = 0;
+    forgetUndo();
     project.clear();
     scanFiles();
     setIndex = -1;
@@ -2626,10 +2634,11 @@ void Ui::clearMoves()
     returns.clear();
 }
 
-// Select + the D-pad, X, Z and A: the selected channel's notes moved up a
+// Select + the D-pad, X and Z: the selected channel's notes moved up a
 // fourth, a fifth or an octave (its Transpose, so every mode, in exact
 // intervals), played the other way round (Order) or twice as fast
-// (Division); the first of them keeps how it was, for Select + A.
+// (Division; Select + Z again, back to the speed before). Select + A
+// (undo) takes them back as any other edit.
 void Ui::shapeNotes(Button b)
 {
     const int ch = channel;
@@ -2637,21 +2646,6 @@ void Ui::shapeNotes(Button b)
     Expression x = E().getExpression(ch);
     const Rhythm r = E().getRhythm(ch);
     const std::string who = "Channel " + std::to_string(ch + 1) + ": ";
-    if (b == Button::a)
-    {
-        if (!was.on)
-        {
-            say(who + "nothing to put back (Select + the pad, X or Z change its notes)");
-            return;
-        }
-        x.transpose = was.transpose;
-        E().setExpression(ch, x);
-        E().setDirection(ch, static_cast<NoteDirection>(was.direction));
-        E().setDivision(ch, static_cast<Division>(was.division));
-        was.on = false;
-        say(who + "back as it was");
-        return;
-    }
     if (!was.on)
     {
         was.on = true;
@@ -2707,6 +2701,157 @@ void Ui::shapeNotes(Button b)
     const char* what = by == 12 ? "up an octave" : (by == -12 ? "down an octave" : (by == 7 ? "up a fifth" : "up a fourth"));
     snprintf(buf, sizeof(buf), "%s (transposed %+d)", what, t);
     say(who + buf);
+}
+
+// Recording: recordings/<date and time>/ holds mix.wav (the stereo master)
+// and a file for each strip a playing channel uses (its volume and pan,
+// before the effects), named by its channels.
+void Ui::startRecording()
+{
+    Recorder& rec = P().sound().recorder();
+    if (rec.recording())
+        return;
+    if (rec.busy())
+    {
+        say("Not recording: the last take is still being written");
+        return;
+    }
+    std::vector<std::string> names = {"mix"};
+    std::vector<int> strips;
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        if (!E().getExpression(ch).enabled)
+            continue;
+        const int s = stripOf(ch);
+        bool seen = false;
+        for (int k : strips)
+            seen |= k == s;
+        if (seen)
+            continue;
+        // Its name: the channels on this strip, and the first one's name.
+        std::string n = "ch";
+        const char* nm = nullptr;
+        for (int o = 0; o < kChannels; o++)
+            if (E().getExpression(o).enabled && stripOf(o) == s)
+            {
+                n += (n.size() > 2 ? "+" : "") + std::to_string(o + 1);
+                if (!nm)
+                    nm = E().getNameShown(o);
+            }
+        if (nm && nm[0])
+        {
+            n += " ";
+            for (const char* p = nm; *p; p++)
+                n += std::isalnum(static_cast<unsigned char>(*p)) || *p == ' ' || *p == '-' ? *p : '_';
+        }
+        strips.push_back(s);
+        names.push_back(n);
+    }
+    char stamp[32];
+    const time_t t = time(nullptr);
+    strftime(stamp, sizeof(stamp), "%Y-%m-%d %H-%M-%S", localtime(&t));
+    rec.strips = strips;
+    if (!rec.start((fs::path(dir) / "recordings" / stamp).string(), names, P().getSampleRate()))
+    {
+        say("Couldn't start recording (can recordings/ be written?)");
+        return;
+    }
+    recordSeconds = 0;
+    say("Recording: the mix and " + std::to_string(strips.size()) + " channel file" + (strips.size() == 1 ? "" : "s"));
+}
+
+void Ui::finishRecording()
+{
+    Recorder& rec = P().sound().recorder();
+    if (!rec.recording())
+        return;
+    recordSeconds = rec.seconds();
+    rec.finish(2.0f); // the reverb and delay ring out
+}
+
+// Undo: the music (the set image: channels, notes, rhythms, lanes, key)
+// as it was before each edit, kept once an edit has settled (600 ms with
+// no button held and no performance on), the last kUndoSteps of them.
+// Select + A puts the last back, landing at the launch point as a scene
+// does. Sounds and the mix aren't in it.
+void Ui::forgetUndo()
+{
+    undoSteps.clear();
+    undoBase.clear();
+    undoDirty = true; // the base is the project's music, once it's settled
+}
+
+void Ui::undoWatch()
+{
+    // The first base at once, so the first edit can be undone.
+    if (undoBase.empty() && !anythingPending())
+    {
+        undoCount = E().getChangeCount();
+        undoSettle();
+        return;
+    }
+    const uint32_t count = E().getChangeCount();
+    if (count != undoCount)
+    {
+        undoCount = count;
+        undoDirty = true;
+        undoAt = now;
+    }
+    // Not while anything waits for the launch point: what's playing isn't
+    // what it will be yet.
+    bool busy = heating || E().isFrozen() || E().getPulseBoost() > 0 || rangeLift > 0 || anythingPending();
+    for (bool h : held)
+        busy |= h;
+    if (undoDirty && !busy && now - undoAt > 600)
+        undoSettle();
+}
+
+void Ui::undoSettle()
+{
+    undoDirty = false;
+    std::vector<uint8_t> img(kSetFileSize);
+    const size_t n = serializeSet(E(), static_cast<uint8_t>(library::currentSlot()), img.data(), img.size(), true);
+    if (!n)
+        return;
+    img.resize(n);
+    if (undoBase.empty())
+    {
+        undoBase = img;
+        return;
+    }
+    if (img == undoBase)
+        return;
+    undoSteps.push_back(undoBase);
+    if (undoSteps.size() > kUndoSteps)
+        undoSteps.erase(undoSteps.begin());
+    undoBase = img;
+}
+
+void Ui::undo()
+{
+    if (stackRefuses())
+        return;
+    if (undoDirty)
+        undoSettle(); // the edit just made counts, held buttons or not
+    if (undoSteps.empty())
+    {
+        say("Nothing to undo");
+        return;
+    }
+    heatStop(false);
+    const std::vector<uint8_t> img = undoSteps.back();
+    undoSteps.pop_back();
+    if (!library::restore(img.data(), img.size()))
+    {
+        say("Couldn't undo");
+        return;
+    }
+    undoBase = img;
+    undoCount = E().getChangeCount();
+    undoDirty = false;
+    forgetShapes();
+    say(std::string("Undone") + (P().isPlaying() ? " at the launch point" : "") +
+        (undoSteps.empty() ? "" : " (" + std::to_string(undoSteps.size()) + " more)"));
 }
 
 void Ui::home(bool keep)
@@ -2848,6 +2993,19 @@ void Ui::release(Button b)
 void Ui::update(uint32_t ms)
 {
     now = ms;
+    undoWatch();
+    // Recording: stopped some other way, and the files done.
+    Recorder& rec = P().sound().recorder();
+    if (rec.recording() && !P().isPlaying())
+        finishRecording();
+    if (rec.poll())
+    {
+        const int secs = static_cast<int>(recordSeconds + 0.5f);
+        char buf[48];
+        snprintf(buf, sizeof(buf), "Recorded %d:%02d: ", secs / 60, secs % 60);
+        say(buf + fs::path(rec.folder()).filename().string() + " in recordings/, the mix and " +
+            std::to_string(rec.strips.size()) + " channel file" + (rec.strips.size() == 1 ? "" : "s"));
+    }
     for (Button b : {Button::up, Button::down, Button::left, Button::right})
     {
         const int i = static_cast<int>(b);
@@ -3176,7 +3334,7 @@ void Ui::act(Button b, bool repeat)
     const bool editing = held[static_cast<int>(Button::a)];
     // Select + D-pad, X, Z: the selected channel's notes transformed (up an
     // octave, a fifth, a fourth; down an octave; the other way round; twice
-    // as fast); Select + A: back as they were. (Scenes are the Sets page's.)
+    // as fast); Select + A: undo. (Scenes are the Sets page's.)
     if (held[static_cast<int>(Button::select)] && !repeat)
     {
         const int s = b == Button::up ? 0 : (b == Button::right ? 1 : (b == Button::down ? 2 : (b == Button::left ? 3 : -1)));
@@ -3185,9 +3343,14 @@ void Ui::act(Button b, bool repeat)
             playMove(s); // L2 + Select + the D-pad: a move into the stack
             return;
         }
-        if (s >= 0 || b == Button::x || b == Button::z || b == Button::a)
+        if (b == Button::a)
         {
             setsArmed = false;
+            undo();
+            return;
+        }
+        if (s >= 0 || b == Button::x || b == Button::z)
+        {
             shapeNotes(b);
             return;
         }
@@ -3394,9 +3557,16 @@ void Ui::act(Button b, bool repeat)
                 break;
             }
             if (P().isPlaying())
+            {
                 P().stop();
+                finishRecording();
+            }
             else
+            {
+                if (recordArmed)
+                    startRecording();
                 P().play();
+            }
             break;
         default:
             break;
@@ -3964,9 +4134,21 @@ void Ui::drawHeader(Canvas& c)
         for (int i = 0; i < 4; i++)
             c.rect(880 + i * 20, cy - 5, 10, 10, i == beat ? kAccent : kFaint, 5);
         const int meterX = 968, meterW = 96;
-        const int level = static_cast<int>(P().peak() * meterW);
-        c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
-        c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
+        if (P().sound().recorder().recording())
+        {
+            // Recording: the time in place of the level.
+            const int secs = static_cast<int>(P().sound().recorder().seconds());
+            char rt[24];
+            snprintf(rt, sizeof(rt), "REC %d:%02d", secs / 60, secs % 60);
+            c.rect(meterX - 6, by, meterW + 12, bs, kMuted, 12, 60);
+            label(c, meterX + meterW / 2, cy, rt, kText, 15, Weight::bold, Align::center);
+        }
+        else
+        {
+            const int level = static_cast<int>(P().peak() * meterW);
+            c.rect(meterX, cy - 3, meterW, 6, kFaint, 3);
+            c.rect(meterX, cy - 3, level > meterW ? meterW : level, 6, P().peak() > 0.98f ? kMuted : kSoft, 3);
+        }
     }
 
     if (E().isProgressing())
@@ -4984,7 +5166,7 @@ void Ui::drawHelp(Canvas& c)
          7,
          {{"Select + pad", "notes ^ up 8ve, v down, > 5th, < 4th"},
           {"Select + X / Z", "notes reversed / twice as fast"},
-          {"Select + A", "the notes back as they were"},
+          {"Select + A", "undo (the music; 32 steps)"},
           {"Select + L1 / R1", "Select + B for one role, while held"},
           {"Select + B", "mute the scope; again: back in"},
           {"L2 + Select + pad", "a move into the stack"},

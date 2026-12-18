@@ -312,6 +312,24 @@ class Ui
     void savePocketIfMissing(bool always);
     void scene(int s, bool save);
     void home(bool keep);
+    void startRecording();
+    static constexpr size_t kUndoSteps = 32;
+    std::vector<std::vector<uint8_t>> undoSteps; // oldest first
+    std::vector<uint8_t> undoBase;               // the music as it settled last
+    uint32_t undoCount = 0;
+    uint32_t undoAt = 0;
+    bool undoDirty = true; // so the first update takes a base
+    void undoWatch();
+    void forgetUndo();
+    void undoSettle();
+    void undo();
+    void finishRecording();
+    float recordSeconds = 0;
+
+  public:
+    bool recordArmed = false; // Settings' Record: Start records
+
+  private:
     // Select + the pad, X, Z, A: the selected channel's notes transformed,
     // and put back (how they were before the first).
     struct Shaped

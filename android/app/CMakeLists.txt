@@ -28,6 +28,7 @@ add_library(main SHARED
     ${POCKET}/src/mutable_plaits.cpp
     ${POCKET}/src/mutable_rings.cpp
     ${POCKET}/src/mutable_clouds.cpp
+    ${POCKET}/src/recorder.cpp
     ${ENGINE_DIR}/euclid/euclidEngine.cpp
     ${ENGINE_DIR}/euclid/euclidSets.cpp)
 target_include_directories(main PRIVATE ${POCKET}/src ${POCKET}/external ${ENGINE_DIR} ${SDL2_SRC}/include)

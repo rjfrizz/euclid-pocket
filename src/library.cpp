@@ -229,6 +229,8 @@ bool loadSet(const uint8_t* image, size_t length, uint8_t* slot)
     return ok;
 }
 
+bool restore(const uint8_t* image, size_t length) { return loadImage(image, length); }
+
 void init(const std::string& setsDir)
 {
     dir = setsDir;
