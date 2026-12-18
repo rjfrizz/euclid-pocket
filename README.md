@@ -382,7 +382,14 @@ Texture quantizes, Density the refresh, Size warps). In Stretch and
 Looping dly, Density diffuses and Texture filters (low-pass under noon,
 high-pass over). **Feedback**, **Spread** and **Reverb**
 are the Blend knob's other three; **Freeze** holds the buffer, so it
-plays on with nothing sent. (The module's upstream code, since 2023, has
+plays on with nothing sent. **Pitch from** sets a channel whose notes move
+the pitch, as a sequence: each note it plays shifts Clouds by its distance
+from the key's root in octave 4 (C4 in C, so C3 is -12, G4 +7), on top of
+Pitch, and holds until the next (to ±48 semitones). The channel still plays
+its own sound: to use it only as Clouds' sequence, turn its strip's Volume
+down (its sends go with it) and send other strips to Clouds, which then
+plays their sound at its notes.
+(The module's upstream code, since 2023, has
 its stretch mode silent; it's fixed here, as `external/mutable/README.md`
 says.)
 

@@ -85,7 +85,15 @@ class Sound
         int cloudsReverb = 40;
         int cloudsFreeze = 0;
         int cloudsLevel = 90;
+        // Pitch from: 0 off, or a channel (1-8) whose notes move Clouds'
+        // pitch (from the key's root in octave 4, added to Pitch).
+        int cloudsPitchFrom = 0;
     };
+
+    // A note a channel played (Player): Clouds' pitch follows it while
+    // Pitch from names that channel. Semitones from the root.
+    void cloudsFollow(int semitones) { cloudsNote = semitones; }
+    void cloudsFollowReset() { cloudsNote = 0; }
 
     Sound();
     ~Sound();
@@ -177,6 +185,7 @@ class Sound
     Delay delay;
     mi::Clouds* clouds = nullptr;
     Recorder rec;
+    int cloudsNote = 0; // Pitch from's last note (audio thread)
     float recStrip[kStrips][2 * kBlock]; // each strip's block, for the recorder
     Limiter limiter;
     float peaks[kStrips] = {};

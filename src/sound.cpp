@@ -478,7 +478,7 @@ void Sound::renderBlock(float* out, int frames)
     cp.mode = f.cloudsMode;
     cp.position = f.cloudsPosition / 127.0f;
     cp.size = f.cloudsSize / 127.0f;
-    cp.pitch = static_cast<float>(f.cloudsPitch);
+    cp.pitch = static_cast<float>(f.cloudsPitch + (f.cloudsPitchFrom ? cloudsNote : 0));
     cp.density = f.cloudsDensity / 127.0f;
     cp.texture = f.cloudsTexture / 127.0f;
     cp.feedback = f.cloudsFeedback / 127.0f;

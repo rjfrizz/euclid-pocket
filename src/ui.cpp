@@ -952,6 +952,14 @@ const Row kCloudsRows[] = {
                else
                    copyText(o, n, "0");
            }),
+    // Pitch from: a channel's notes move the pitch (from the key's root).
+    FX_ROW("Pitch from", cloudsPitchFrom, 0, kChannels, 1,
+           [](Ui&, int v, char* o, size_t n) {
+               if (v)
+                   snprintf(o, n, "Ch %d's notes", v);
+               else
+                   copyText(o, n, "Off");
+           }),
     FX_ROW("Density", cloudsDensity, 0, 127, 8, fmtInt),
     FX_ROW("Texture", cloudsTexture, 0, 127, 8, fmtInt),
     FX_ROW("Feedback", cloudsFeedback, 0, 127, 8, fmtInt),
@@ -1193,7 +1201,12 @@ Config readConfig(const fs::path& path)
                 if (l >> g.cloudsMode >> g.cloudsPosition >> g.cloudsSize >> g.cloudsPitch >> g.cloudsDensity >>
                     g.cloudsTexture >> g.cloudsFeedback >> g.cloudsSpread >> g.cloudsReverb >> g.cloudsFreeze >>
                     g.cloudsLevel)
+                {
+                    int from = 0; // Pitch from, added later still
+                    if (l >> from)
+                        g.cloudsPitchFrom = from < 0 ? 0 : (from > kChannels ? kChannels : from);
                     f = g;
+                }
                 c.fx = f;
                 c.hasFx = true;
             }
@@ -1278,7 +1291,7 @@ void writeConfig(Ui& u, std::ostream& c, bool moves = true)
       << f.delayFeedback << " " << f.delayPingPong << " " << f.delayLevel << " " << f.master << " " << f.cloudsMode << " "
       << f.cloudsPosition << " " << f.cloudsSize << " " << f.cloudsPitch << " " << f.cloudsDensity << " "
       << f.cloudsTexture << " " << f.cloudsFeedback << " " << f.cloudsSpread << " " << f.cloudsReverb << " "
-      << f.cloudsFreeze << " " << f.cloudsLevel << "\n";
+      << f.cloudsFreeze << " " << f.cloudsLevel << " " << f.cloudsPitchFrom << "\n";
 }
 
 void applyHarmony(const Config& c)

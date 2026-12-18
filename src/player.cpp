@@ -98,9 +98,23 @@ void setCopies(int part, Sounding& s, int want)
     }
 }
 
+// Clouds' Pitch from: a note on a strip the chosen channel plays through
+// moves Clouds' pitch to it (semitones from the key's root, octave 4).
+void cloudsFollow(int strip, int note)
+{
+    const int from = snd().fx().cloudsPitchFrom;
+    if (from < 1 || from > euclid::kChannels)
+        return;
+    const euclid::Expression x = euclidEngine.getExpression(from - 1);
+    const int src = x.output == euclid::ChannelOutput::sampler ? Sound::kParts + from - 1 : x.midiChannel - 1;
+    if (src == strip)
+        snd().cloudsFollow(note - (60 + euclidEngine.getActiveGlobalKey().root));
+}
+
 void onNoteOn(uint8_t note, uint8_t velocity, uint8_t channel)
 {
     const int part = channel - 1;
+    cloudsFollow(part, note);
     velocity = level(part, velocity);
     sendNote(part, note, velocity);
     if (part < 0 || part >= Sound::kParts)
@@ -128,6 +142,7 @@ void onNoteOff(uint8_t note, uint8_t channel)
 }
 void onSampleOn(uint8_t ch, uint8_t instrument, uint8_t note, uint8_t velocity)
 {
+    cloudsFollow(Sound::kParts + ch, note);
     snd().samplerOn(ch, instrument, note, level(Sound::kParts + ch, velocity));
 }
 void onSampleOff(uint8_t ch) { snd().samplerOff(ch); }
