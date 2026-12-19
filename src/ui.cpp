@@ -46,6 +46,16 @@ void noteName(int n, char* out, size_t len) { snprintf(out, len, "%s%d", kNoteNa
 
 int channelPart(int ch) { return E().getExpression(ch).midiChannel - 1; }
 
+// A channel is shown by its sound's name (names from the Tracker aren't
+// shown: there's no Name setting).
+const char* soundName(int ch)
+{
+    const Expression x = E().getExpression(ch);
+    Sound& snd = P().sound();
+    return x.output == ChannelOutput::sampler ? snd.presetName(snd.monoSound(x.instrument))
+                                              : snd.presetName(snd.partPreset(ch));
+}
+
 void copyText(char* out, size_t n, const char* s) { snprintf(out, n, "%s", s); }
 } // namespace
 
@@ -124,23 +134,10 @@ void modeChoiceName(int v, char* o, size_t n)
 
 const Row kChannelRows[] = {
     EXPR_ROW("On", enabled, 0, 1, 1, fmtOnOff),
-    // A name from the engine's list (the Tracker's too, saved in the set),
-    // or none: the channel shows its sound's name (or a name typed on the
-    // Tracker, until one's picked here).
     // What the channel is for; A + B on this row sets it up as that.
     {"Role", [](Ui& u) { return static_cast<int>(u.role(u.selectedChannel())); },
      [](Ui& u, int v) { u.role(u.selectedChannel()) = static_cast<uint8_t>(v); },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, kRoleNames[v < 0 || v > 4 ? 0 : v]); }, 0, 4, 1},
-    {"Name", [](Ui& u) { return static_cast<int>(E().getName(u.selectedChannel())); },
-     [](Ui& u, int v) { E().setName(u.selectedChannel(), static_cast<uint8_t>(v)); },
-     [](Ui& u, int v, char* o, size_t n) {
-         const char* text = E().getTextName(u.selectedChannel());
-         if (v > 0)
-             copyText(o, n, channelName(static_cast<uint8_t>(v)));
-         else
-             copyText(o, n, text && text[0] ? text : "Sound's");
-     },
-     0, 0, 1, [](Ui&) { return static_cast<int>(channelNameCount()) - 1; }},
     {"Sound",
      [](Ui& u) {
          const Expression x = E().getExpression(u.selectedChannel());
@@ -226,7 +223,7 @@ const Row kChannelRows[] = {
              copyText(o, n, "Nothing");
          else
          {
-             const char* name = E().getNameShown(v - 1);
+             const char* name = soundName(v - 1);
              snprintf(o, n, "Channel %d%s%s", v, name ? " " : "", name ? name : "");
          }
      },
@@ -465,14 +462,6 @@ const Row kGlobalRows[] = {
              copyText(o, n, fs::path(u.setName(v)).stem().string().c_str());
      },
      0, 0, 5, [](Ui& u) { return u.setCount() - 1; }, true},
-    {"Font", [](Ui& u) { return u.fontFile(); }, [](Ui& u, int v) { u.chooseFont(v); },
-     [](Ui& u, int v, char* o, size_t n) {
-         if (v <= 0 || v >= u.fontCount())
-             copyText(o, n, "None");
-         else
-             copyText(o, n, fs::path(u.fontName(v)).stem().string().c_str());
-     },
-     0, 0, 1, [](Ui& u) { return u.fontCount() - 1; }, true},
     // MIDI out: Off, a device, or (Android) a Bluetooth scan; applied when
     // A is let go.
     {"MIDI out",
@@ -1333,7 +1322,8 @@ void applyConfig(Ui& u, const Config& c)
         u.progressionIndex() = c.prog;
     if (c.hasFont)
     {
-        int fi = 0;
+        // The one saved, else the first in sounds/ (there's no Font setting).
+        int fi = u.fontCount() > 1 ? 1 : 0;
         for (int i = 1; i < u.fontCount(); i++)
             if (u.fontName(i) == c.font)
                 fi = i;
@@ -1511,6 +1501,8 @@ void Ui::init(const std::string& dataDir)
     scanProjects();
     const std::string report = loadSampleFolder();
     loadState();
+    if (fontFile() == 0 && fontCount() > 1)
+        loadFont(1); // a SoundFont in sounds/: it's loaded (no Font setting)
     const int n = P().sound().sampleCount();
     messageUntil = 0;
     say(!report.empty() ? report
@@ -1894,7 +1886,7 @@ std::string mutateOnce(Engine& e)
     const int ch = playing[std::rand() % n];
     Rhythm r = e.getRhythm(ch);
     Expression x = e.getExpression(ch);
-    const char* nm = e.getNameShown(ch);
+    const char* nm = soundName(ch);
     std::string who = "ch" + std::to_string(ch + 1) + (nm ? std::string(" ") + nm : "");
     char what[64];
     const int steps = r.steps ? r.steps : 1;
@@ -2137,7 +2129,7 @@ void Ui::setUpRole(int ch)
             // make one line.
             for (int other = 0; other < kChannels && !x.avoid; other++)
             {
-                const char* nm = E().getNameShown(other);
+                const char* nm = soundName(other);
                 if (other != ch && roles[other] == 4 && nm && strstr(nm, "Kick"))
                     x.avoid = static_cast<uint8_t>(other + 1);
             }
@@ -2180,7 +2172,7 @@ void Ui::setUpRole(int ch)
             x.chord = ChordType::single;
             x.gate = 20;
             x.velocity = 110;
-            const char* name = E().getNameShown(ch);
+            const char* name = soundName(ch);
             static const char* const drums[] = {"Kick", "Snare", "Clap", "Closed Hat", "Open Hat", "Tom", "Rim"};
             sound = "Kick";
             for (const char* d : drums)
@@ -3321,7 +3313,7 @@ void Ui::startRecording()
             {
                 n += (n.size() > 2 ? "+" : "") + std::to_string(o + 1);
                 if (!nm)
-                    nm = E().getNameShown(o);
+                    nm = soundName(o);
             }
         if (nm && nm[0])
         {
@@ -4797,10 +4789,7 @@ void Ui::drawChannels(Canvas& c)
         snprintf(buf, sizeof(buf), "%d", ch + 1);
         label(c, kMargin + 28, cy, buf, inStack(ch) ? kPulse : (here ? kAccent : kDim), kRowText, Weight::bold,
               Align::center);
-        const char* name = E().getNameShown(ch);
-        if (!name)
-            name = x.output == ChannelOutput::sampler ? P().sound().presetName(P().sound().monoSound(x.instrument))
-                                                      : P().sound().presetName(P().sound().partPreset(x.midiChannel - 1));
+        const char* name = soundName(ch);
         snprintf(buf, sizeof(buf), "%s", name);
         fit(c, buf, kStripX - 72 - 20, kBody);
         label(c, 72, cy, buf, ink, kBody, here ? Weight::bold : Weight::regular);

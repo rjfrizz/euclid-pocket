@@ -12,7 +12,8 @@ so a Tracker set (`Sets/*.eus`) plays here.
 ## Sound
 
 - **SoundFonts** (`.sf2`, played with [TinySoundFont](https://github.com/schellingb/TinySoundFont)):
-  put them in `sounds/`. Each channel plays through its own *part* (channel
+  put one in `sounds/` and it's loaded at start (there's no Font setting;
+  with several, a project's saved one, else the first by name). Each channel plays through its own *part* (channel
   1 is part 1, on MIDI channel 1), playing one preset, like a multitimbral
   GM module; a channel's **Sound** row picks it. (There's no Part setting:
   sets from the Tracker that share parts get one each as they load.) Sampler-output channels
@@ -247,7 +248,7 @@ Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it
   avoiding the Kick (or the first Drums channel).
 - **Melody**: a walking line, 1/16, seven pulses in 16, octave 5 over two,
   85% chance, an accent modulator on velocity, E-Piano.
-- **Drums**: one fixed-pitch drum (by its Name: Kick, Snare, Hat...), four
+- **Drums**: one fixed-pitch drum (by its sound's name: Kick, Snare, Hat...), four
   pulses in 16.
 
 Each setup also places the part in the mix, near or far: a melody louder,
@@ -279,14 +280,14 @@ the places closest to the last chord's, so common tones hold and the rest
 move by step instead of the whole chord jumping. Saved in the set (the
 engine does it, so the Tracker's firmware has it too).
 
-A channel's **Name** row picks a name from the engine's list (Kick, Snare,
-Bass, Pad...: the Tracker's, saved in the set), or **Sound's**: the name of
-the sound it plays. A channel's on / off is its **On** row (Settings, left column): staged, so
+A channel is shown by the name of the sound it plays (there's no Name
+setting; names given on the Tracker are kept in the set but not shown).
+A channel's on / off is its **On** row (Settings, left column): staged, so
 it changes at the launch point; **B** mutes at once. The amber pill in the
 header shows a Fill, Freeze or Heat while it's held, and the footer what the
 D-pad does with it; Fill's amount is remembered. On the
-**Set** and **Font**
-rows, A + D-pad picks a file and letting go of A loads it (a set while
+**Set**
+row, A + D-pad picks a file and letting go of A loads it (a set while
 playing starts at the launch point).
 
 **Mods** shows the channel's four modulators (A-D) side by side, each with
