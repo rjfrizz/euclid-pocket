@@ -177,7 +177,6 @@ const Row kChannelRows[] = {
          E().setExpression(u.selectedChannel(), x);
      },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "Mono" : "Part"); }, 0, 1, 1},
-    EXPR_ROW("Part", midiChannel, 1, 16, 4, fmtInt),
     // The modes, then the scale patterns coming down (Scale in 3s down...:
     // the pattern with Order Back, which turns it round).
     {"Mode", [](Ui& u) { return modeChoice(E().getRhythm(u.selectedChannel())); },
@@ -1131,10 +1130,16 @@ std::string restOf(std::istringstream& l)
 Move parseMove(std::istringstream& l);
 std::string formatMove(const Move& m);
 
+Config readConfigFrom(std::istream& in);
 Config readConfig(const fs::path& path)
 {
-    Config c;
     std::ifstream in(path);
+    return readConfigFrom(in);
+}
+
+Config readConfigFrom(std::istream& in)
+{
+    Config c;
     std::string line;
     while (std::getline(in, line))
     {
@@ -1243,6 +1248,7 @@ Config readConfig(const fs::path& path)
     return c;
 }
 
+void writeSound(std::ostream& c);
 void writeConfig(Ui& u, std::ostream& c, bool moves = true)
 {
     if (moves)
@@ -1252,10 +1258,25 @@ void writeConfig(Ui& u, std::ostream& c, bool moves = true)
             if (u.move(i).used)
                 c << "move " << i << " " << static_cast<int>(u.move(i).bars) << formatMove(u.move(i)) << "\n";
     }
-    Sound& snd = P().sound();
     c << "tempo " << P().getTempo() << "\n";
     c << "font " << (u.fontFile() > 0 ? u.fontName(u.fontFile()) : "-") << "\n";
     c << "prog " << u.progressionIndex() << "\n";
+    writeSound(c);
+    c << "roles";
+    for (int ch = 0; ch < kChannels; ch++)
+        c << " " << static_cast<int>(u.role(ch));
+    c << "\n";
+    // Kept here as well as in the set: the Tracker's working-state and slot
+    // files leave the progression's settings out.
+    c << "harmony " << static_cast<int>(E().getProgressionVoicing()) << " " << (E().getProgressionMutesLanes() ? 1 : 0)
+      << " " << static_cast<int>(E().getHeldNotes()) << "\n";
+}
+
+// The sounds, the strips and the effects (a scene's sounds and mix, and
+// part of the .pocket files).
+void writeSound(std::ostream& c)
+{
+    Sound& snd = P().sound();
     for (int p = 0; p < Sound::kParts; p++)
     {
         const std::string sample = snd.partSampleName(p);
@@ -1278,14 +1299,6 @@ void writeConfig(Ui& u, std::ostream& c, bool moves = true)
         c << "mix " << s << " " << m.volume << " " << m.pan << " " << m.cutoff << " " << m.resonance << " " << m.reverb
           << " " << m.delay << " " << m.out << " " << m.clouds << "\n";
     }
-    c << "roles";
-    for (int ch = 0; ch < kChannels; ch++)
-        c << " " << static_cast<int>(u.role(ch));
-    c << "\n";
-    // Kept here as well as in the set: the Tracker's working-state and slot
-    // files leave the progression's settings out.
-    c << "harmony " << static_cast<int>(E().getProgressionVoicing()) << " " << (E().getProgressionMutesLanes() ? 1 : 0)
-      << " " << static_cast<int>(E().getHeldNotes()) << "\n";
     const Sound::Fx& f = snd.fx();
     c << "fx " << f.reverbSize << " " << f.reverbDamp << " " << f.reverbLevel << " " << f.delayTime << " "
       << f.delayFeedback << " " << f.delayPingPong << " " << f.delayLevel << " " << f.master << " " << f.cloudsMode << " "
@@ -1357,7 +1370,137 @@ void applyConfig(Ui& u, const Config& c)
         snd.fx() = c.fx;
     P().unlock();
 }
+
+// A scene's sounds and mix put back: the strips in `strips` (bit per
+// strip) and, with `fx`, the effects. Only what differs changes, so a sound
+// that's the same keeps its notes ringing.
+void applySound(const Config& c, uint32_t strips, bool fx)
+{
+    P().lock();
+    Sound& snd = P().sound();
+    for (int p = 0; p < Sound::kParts; p++)
+    {
+        if (!(strips >> p & 1))
+            continue;
+        if (!c.partSamples[p].empty())
+        {
+            if (snd.partSampleName(p) != c.partSamples[p])
+                snd.setPartSampleByName(p, c.partSamples[p]);
+        }
+        else if (!c.synthNames[p].empty())
+        {
+            const int i = synth::presetByName(c.synthNames[p].c_str());
+            const int want = snd.firstSynth() + (i < 0 ? 0 : i);
+            if (snd.partPreset(p) != want || !snd.stripPatch(p))
+                snd.setPartPreset(p, want);
+            synth::Patch* patch = snd.stripPatch(p);
+            for (size_t k = 0; patch && k < c.synthValues[p].size() && k < synth::kParamCount; k++)
+            {
+                const synth::ParamInfo& info = synth::paramInfo(static_cast<int>(k));
+                int v = c.synthValues[p][k];
+                v = v < info.lo ? info.lo : (v > info.hi ? info.hi : v);
+                if (patch->v[k] == v)
+                    continue;
+                if (static_cast<int>(k) == synth::kEngine)
+                    snd.stopPatch(p);
+                patch->v[k] = static_cast<int16_t>(v);
+            }
+        }
+        else if (c.parts[p] >= 0 && snd.partPreset(p) != c.parts[p])
+            snd.setPartPreset(p, c.parts[p]);
+    }
+    for (int s = 0; s < Sound::kStrips; s++)
+        if (strips >> s & 1 && c.hasMix[s])
+        {
+            Sound::Mix m = c.mix[s];
+            m.out = snd.mix(s).out; // where it plays is the setup's, not the scene's
+            snd.mix(s) = m;
+            snd.mixEdited(s);
+        }
+    if (fx && c.hasFx)
+        snd.fx() = c.fx;
+    P().unlock();
+}
 } // namespace
+
+std::string Ui::soundText() const
+{
+    std::ostringstream o;
+    writeSound(o);
+    return o.str();
+}
+
+// What `channels` (bit per channel) play through: their parts and Mono strips.
+uint32_t channelStrips(uint8_t channels)
+{
+    uint32_t s = 0;
+    for (int ch = 0; ch < kChannels; ch++)
+        if (channels >> ch & 1)
+            s |= (1u << ch) | (1u << (Sound::kParts + ch));
+    return s;
+}
+
+void Ui::landSound(const std::string& text, uint8_t channels)
+{
+    if (text.empty())
+        return;
+    landAt(nextLaunch(), [text, channels] {
+        std::istringstream in(text);
+        applySound(readConfigFrom(in), channelStrips(channels), channels == 0xFF);
+    });
+}
+
+// The next launch point (micro-steps from Play), or 0 when stopped: now.
+uint32_t Ui::nextLaunch() const
+{
+    if (!P().isPlaying())
+        return 0;
+    const uint32_t span = launchToMicroSteps(E().getLaunch());
+    return (P().playPosition() / span + 1) * span;
+}
+
+// The Pocket's changes (sounds, the mixer, the Synth page) with the music:
+// each on its launch point, a little ahead of it (1/64), so the notes on
+// it already play the new sound. At once while stopped.
+void Ui::landAt(uint32_t at, std::function<void()> f)
+{
+    if (!P().isPlaying())
+    {
+        f();
+        return;
+    }
+    landings.push_back({at, std::move(f)});
+}
+
+void Ui::landingTick()
+{
+    const bool playing = P().isPlaying();
+    const uint32_t pos = P().playPosition();
+    for (size_t i = 0; i < landings.size();)
+        if (!playing || pos + 12 >= landings[i].at)
+        {
+            auto f = std::move(landings[i].f);
+            landings.erase(landings.begin() + static_cast<long>(i));
+            f();
+        }
+        else
+            i++;
+}
+
+// Each channel plays through its own part (Part 1 for channel 1...): there's
+// no Part setting, so sets from elsewhere are put right as they load.
+void Ui::fixParts()
+{
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        Expression x = E().getExpression(ch);
+        if (x.midiChannel != ch + 1)
+        {
+            x.midiChannel = static_cast<uint8_t>(ch + 1);
+            E().setExpression(ch, x);
+        }
+    }
+}
 
 void Ui::init(const std::string& dataDir)
 {
@@ -1452,6 +1595,8 @@ void Ui::loadSet(int index)
     }
     setIndex = index;
     library::setLoaded();
+    homeSound.clear();
+    landings.clear();
     forgetShapes();
     pendingPocket = 0;
     // Saved here with its sounds and mix: those too.
@@ -1541,6 +1686,7 @@ void Ui::saveSlot(int slot)
     }
     std::ofstream c(library::slotPath(slot, ".pocket"));
     writeConfig(*this, c, false); // moves are the project's, not a set's
+    homeSound = soundText();
     scanFiles();
     if (pendingPocket == slot)
         pendingPocket = 0; // what's playing is its music now
@@ -1556,6 +1702,8 @@ void Ui::loadSlot(int slot)
         return;
     if (!library::loadSlot(slot))
         return;
+    if (library::activeScene() == library::kElsewhere)
+        homeSound.clear(); // the new set's home: its own .pocket
     std::error_code ec;
     pendingPocket = fs::exists(library::slotPath(slot, ".pocket"), ec) ? slot : 0;
     const std::string set = "Set " + std::to_string(slot);
@@ -1582,7 +1730,10 @@ void Ui::applyPendingPocket()
     pendingPocket = 0;
     std::error_code ec;
     if (slot == library::currentSlot() && fs::exists(library::slotPath(slot, ".pocket"), ec))
-        applyConfig(*this, readConfig(library::slotPath(slot, ".pocket")));
+    {
+        const Config c = readConfig(library::slotPath(slot, ".pocket"));
+        landAt(nextLaunch(), [this, c] { applyConfig(*this, c); });
+    }
 }
 
 // A scene or home saved into a slot that has no sounds and mix beside it
@@ -1665,6 +1816,8 @@ void Ui::openProject(const std::string& name)
     forgetShapes();
     pendingPocket = 0;
     forgetUndo();
+    homeSound.clear();
+    landings.clear();
     say("Opened " + name + (P().isPlaying() ? " at the launch point" : "") + "; what was here is in sets/Previous");
 }
 
@@ -1682,6 +1835,8 @@ void Ui::newProject()
     forgetShapes();
     pendingPocket = 0;
     forgetUndo();
+    homeSound.clear();
+    landings.clear();
     project.clear();
     scanFiles();
     setIndex = -1;
@@ -1699,6 +1854,7 @@ void Ui::scene(int s, bool save)
     const int slot = library::currentSlot();
     if (save)
     {
+        library::setScenePocket(s, soundText());
         if (!library::saveScene(s))
         {
             say(std::string("Couldn't save scene ") + letter);
@@ -1709,9 +1865,12 @@ void Ui::scene(int s, bool save)
     }
     else if (sceneScope != 0 && scopeMask() == 0)
         say(std::string("No channel is ") + kScopeNames[sceneScope] + ": give channels a Role (Settings)");
-    else if (library::recallSceneFor(s, scopeMask()))
+    else if (const bool wasHome = library::activeScene() == -1; library::recallSceneFor(s, scopeMask()))
     {
+        if (wasHome)
+            homeSound = soundText(); // leaving home: its sounds, to come back to
         applyPendingPocket();
+        landSound(library::scenePocket(s), scopeMask());
         forgetShapes(); // the channels are the scene's now
         say(std::string("Scene ") + letter + (sceneScope ? std::string(" for ") + kScopeNames[sceneScope] : "") +
             (P().isPlaying() ? " at the launch point" : ""));
@@ -1830,6 +1989,10 @@ void Ui::mutateScenes(bool generations)
     }
     uint8_t base[kSetFileSize], img[kSetFileSize];
     const size_t len = serializeSet(E(), 0, base, sizeof(base));
+    // Each variant plays with the sounds and mix playing now.
+    const std::string sound = soundText();
+    for (int k = 0; k < library::kScenes; k++)
+        library::setScenePocket(k, sound);
     if (!len || !library::setScene(0, base, len))
     {
         say("Couldn't mutate");
@@ -2066,6 +2229,9 @@ void Ui::setUpRole(int ch)
         (P().isPlaying() ? ", the rhythm at the launch point" : ""));
 }
 
+const std::vector<int>& allMoveFields(); // the fields a move keeps (Moves, below)
+bool isBlobField(int f);
+
 // Stack: L2 held. Immediate edits go off, so every edit waits in the
 // engine's staged layer; mutes and progressions wait here. Let go and all
 // of it is committed together, to land on the next launch point.
@@ -2079,9 +2245,17 @@ void Ui::stackBegin()
         m = -1;
     stackProgStart = -1;
     stackProgTrimmed = stackProgOff = false;
+    stackLanding.clear();
     for (int ch = 0; ch < kChannels; ch++)
-        for (int f = 0; f < kMoveFields; f++)
-            stackBefore[ch][f] = static_cast<int16_t>(moveField(ch, f));
+    {
+        stackBefore[ch].assign(kMoveFieldIds, 0);
+        stackBlobs[ch].assign(kMoveFieldIds, std::string());
+        for (int f : allMoveFields())
+            if (isBlobField(f))
+                stackBlobs[ch][f] = moveBlob(ch, f);
+            else
+                stackBefore[ch][f] = moveField(ch, f);
+    }
     const Key k = E().getGlobalKey();
     stackRoot = k.root;
     stackScale = k.scale;
@@ -2135,6 +2309,11 @@ void Ui::stackEnd()
     for (auto& a : actions)
         a.second();
     P().unlock();
+    // A move's sounds, mixer and synth changes: on the same launch point.
+    const uint32_t at = nextLaunch();
+    for (auto& f : stackLanding)
+        landAt(at, std::move(f));
+    stackLanding.clear();
     for (int8_t& m : stackMute)
         m = -1;
     say((P().isPlaying() ? "Stack lands at the launch point: " : "Stack: ") + what);
@@ -2219,8 +2398,87 @@ std::string Ui::stackSummary() const
 enum MoveFieldId
 {
     mfSteps, mfPulses, mfRotation, mfDivision, mfMode, mfOrder, mfOn, mfVelocity, mfGate, mfChance, mfOctave,
-    mfRange, mfTranspose, mfChord, mfChordChance, mfSpread, mfVoiceLead, mfSwing, mfLayBack, mfGhosts, mfMute
+    mfRange, mfTranspose, mfChord, mfChordChance, mfSpread, mfVoiceLead, mfSwing, mfLayBack, mfGhosts, mfMute,
+    // The channel's strip and sound (the Pocket's: they land on the launch
+    // point with the rest), its Mono sample, then its modulators and lanes,
+    // kept whole.
+    mfVolume = kMoveFields, mfPan, mfCutoff, mfReso, mfReverb, mfDelay, mfClouds, mfSound, mfSample,
+    mfModA, mfModD = mfModA + 3, mfShift, mfLane0, mfLaneLast = mfLane0 + kLaneKinds - 1,
+    mfSynth = 64,  // + a synth setting (synth::Param), the patch's
+    mfFx = 128,    // + one of the effects' (kFxFields)
 };
+
+// The effects, as a move keeps them: amounts as changes, choices as values.
+struct FxField
+{
+    const char* name; // as saved
+    const char* shown;
+    int Sound::Fx::*m;
+    bool rel;
+    int lo, hi;
+};
+const FxField kFxFields[] = {
+    {"reverbsize", "reverb size", &Sound::Fx::reverbSize, true, 0, 127},
+    {"reverbdamp", "reverb damp", &Sound::Fx::reverbDamp, true, 0, 127},
+    {"reverblevel", "reverb level", &Sound::Fx::reverbLevel, true, 0, 127},
+    {"delaytime", "delay time", &Sound::Fx::delayTime, false, 0, Delay::kTimes - 1},
+    {"feedback", "delay feedback", &Sound::Fx::delayFeedback, true, 0, 127},
+    {"pingpong", "ping-pong", &Sound::Fx::delayPingPong, false, 0, 1},
+    {"delaylevel", "delay level", &Sound::Fx::delayLevel, true, 0, 127},
+    {"master", "master", &Sound::Fx::master, true, 0, 127},
+    {"cloudsmode", "Clouds mode", &Sound::Fx::cloudsMode, false, 0, mi::kCloudsModes - 1},
+    {"cloudsposition", "Clouds position", &Sound::Fx::cloudsPosition, true, 0, 127},
+    {"cloudssize", "Clouds size", &Sound::Fx::cloudsSize, true, 0, 127},
+    {"cloudspitch", "Clouds pitch", &Sound::Fx::cloudsPitch, true, -24, 24},
+    {"cloudsdensity", "Clouds density", &Sound::Fx::cloudsDensity, true, 0, 127},
+    {"cloudstexture", "Clouds texture", &Sound::Fx::cloudsTexture, true, 0, 127},
+    {"cloudsfeedback", "Clouds feedback", &Sound::Fx::cloudsFeedback, true, 0, 127},
+    {"cloudsspread", "Clouds spread", &Sound::Fx::cloudsSpread, true, 0, 127},
+    {"cloudsreverb", "Clouds reverb", &Sound::Fx::cloudsReverb, true, 0, 127},
+    {"cloudsfreeze", "Clouds freeze", &Sound::Fx::cloudsFreeze, false, 0, 1},
+    {"cloudslevel", "Clouds level", &Sound::Fx::cloudsLevel, true, 0, 127},
+    {"cloudspitchfrom", "Clouds pitch from", &Sound::Fx::cloudsPitchFrom, false, 0, kChannels},
+};
+constexpr int kFxFieldCount = sizeof(kFxFields) / sizeof(kFxFields[0]);
+static_assert(mfLaneLast < mfSynth && mfSynth + synth::kParamCount <= mfFx && mfFx + kFxFieldCount <= kMoveFieldIds,
+              "move field ids overlap");
+constexpr int16_t kNoValue = INT16_MIN; // a synth setting on a strip that isn't the synth's
+
+bool isFxField(int f) { return f >= mfFx && f < mfFx + kFxFieldCount; }
+bool isSynthField(int f) { return f >= mfSynth && f < mfSynth + synth::kParamCount; }
+bool isBlobField(int f) { return f == mfSound || (f >= mfModA && f <= mfLaneLast); }
+// The Pocket's, not the engine's: they wait for the launch point here.
+bool isPocketField(int f) { return (f >= mfVolume && f <= mfSound) || isSynthField(f) || isFxField(f); }
+bool fieldExists(int f) { return f < mfSynth ? f <= mfLaneLast : isSynthField(f) || isFxField(f); }
+
+// Every field id a stack is compared on, in the order a move applies them
+// (a sound before its patch's settings).
+const std::vector<int>& allMoveFields()
+{
+    static std::vector<int> all;
+    if (all.empty())
+        for (int f = 0; f < kMoveFieldIds; f++)
+            if (fieldExists(f))
+                all.push_back(f);
+    return all;
+}
+
+struct MixField
+{
+    const char* name;
+    int Sound::Mix::*m;
+    int lo, hi;
+};
+const MixField kMixFields[] = {
+    {"volume", &Sound::Mix::volume, 0, 127},   {"pan", &Sound::Mix::pan, -64, 63},
+    {"cutoff", &Sound::Mix::cutoff, 0, 127},   {"reso", &Sound::Mix::resonance, 0, 127},
+    {"reverb", &Sound::Mix::reverb, 0, 127},   {"delay", &Sound::Mix::delay, 0, 127},
+    {"clouds", &Sound::Mix::clouds, 0, 127},
+};
+
+const char* const kBlobNames[] = {"sound", "sample", "modA", "modB", "modC", "modD", "shift",
+                                  "lanemode", "lanediv", "laneorder", "lanechord", "lanesample", "lanepulses", "lanegrace"};
+static_assert(sizeof(kBlobNames) / sizeof(kBlobNames[0]) == mfLaneLast - mfSound + 1, "a name for each");
 struct MoveFieldInfo
 {
     const char* name; // as saved, and shown
@@ -2251,8 +2509,120 @@ const MoveFieldInfo kMoveFieldInfo[kMoveFields] = {
     {"mute", false, 0, 1},
 };
 
+std::string fieldName(int f)
+{
+    if (f < kMoveFields)
+        return kMoveFieldInfo[f].name;
+    if (f < mfSound)
+        return kMixFields[f - mfVolume].name;
+    if (f <= mfLaneLast)
+        return kBlobNames[f - mfSound];
+    if (isSynthField(f))
+        return "synth" + std::to_string(f - mfSynth);
+    return kFxFields[f - mfFx].name;
+}
+
+int fieldByName(const std::string& n)
+{
+    for (int f : allMoveFields())
+        if (fieldName(f) == n)
+            return f;
+    return -1;
+}
+
+bool fieldRel(int f)
+{
+    if (f < kMoveFields)
+        return kMoveFieldInfo[f].rel;
+    if (f < mfSound)
+        return true; // the strip's amounts
+    if (isFxField(f))
+        return kFxFields[f - mfFx].rel;
+    return false; // a sound, a sample, a modulator or lane, a synth setting: as they were
+}
+
+int fieldClamp(int f, int v)
+{
+    int lo = 0, hi = 0;
+    if (f < kMoveFields)
+        lo = kMoveFieldInfo[f].lo, hi = kMoveFieldInfo[f].hi;
+    else if (f < mfSound)
+        lo = kMixFields[f - mfVolume].lo, hi = kMixFields[f - mfVolume].hi;
+    else if (f == mfSample)
+        lo = 0, hi = kSampleInstruments - 1;
+    else if (isSynthField(f))
+    {
+        const synth::ParamInfo& info = synth::paramInfo(f - mfSynth);
+        lo = info.lo, hi = info.hi;
+    }
+    else if (isFxField(f))
+        lo = kFxFields[f - mfFx].lo, hi = kFxFields[f - mfFx].hi;
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+std::string toHex(const std::string& b)
+{
+    static const char* const d = "0123456789abcdef";
+    std::string h;
+    for (unsigned char c : b)
+    {
+        h += d[c >> 4];
+        h += d[c & 15];
+    }
+    return h;
+}
+
+bool fromHex(const std::string& h, std::string& b)
+{
+    if (h.size() % 2)
+        return false;
+    b.clear();
+    for (size_t i = 0; i < h.size(); i += 2)
+    {
+        int v = 0;
+        for (size_t k = i; k < i + 2; k++)
+        {
+            const char c = h[k];
+            const int n = c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1);
+            if (n < 0)
+                return false;
+            v = v * 16 + n;
+        }
+        b += static_cast<char>(v);
+    }
+    return true;
+}
+
+// A kept-whole field's size (0: a name, any length).
+size_t blobSize(int f)
+{
+    if (f >= mfModA && f <= mfModD)
+        return sizeof(Mod);
+    if (f == mfShift)
+        return sizeof(Shift);
+    if (f >= mfLane0 && f <= mfLaneLast)
+        return sizeof(Lane);
+    return 0;
+}
+
 int Ui::moveField(int ch, int f) const
 {
+    if (f >= kMoveFields)
+    {
+        Sound& snd = P().sound();
+        if (isFxField(f))
+            return snd.fx().*kFxFields[f - mfFx].m;
+        if (f < mfSound)
+            return snd.mix(stripOf(ch)).*kMixFields[f - mfVolume].m;
+        if (f == mfSample)
+            return E().getExpression(ch).instrument;
+        if (isSynthField(f))
+        {
+            const synth::Patch* patch = snd.stripPatch(stripOf(ch));
+            return patch ? patch->v[f - mfSynth] : kNoValue;
+        }
+        return 0; // kept whole: moveBlob
+    }
     const Rhythm r = E().getRhythm(ch);
     const Expression x = E().getExpression(ch);
     switch (f)
@@ -2284,6 +2654,38 @@ int Ui::moveField(int ch, int f) const
 
 void Ui::setMoveField(int ch, int f, int v)
 {
+    if (f >= kMoveFields)
+    {
+        if (v == kNoValue)
+            return;
+        v = fieldClamp(f, v);
+        if (f == mfSample)
+        {
+            Expression x = E().getExpression(ch);
+            x.instrument = static_cast<uint8_t>(v);
+            E().setExpression(ch, x);
+            return;
+        }
+        P().lock();
+        Sound& snd = P().sound();
+        const int s = stripOf(ch);
+        if (isFxField(f))
+            snd.fx().*kFxFields[f - mfFx].m = v;
+        else if (f < mfSound)
+        {
+            snd.mix(s).*kMixFields[f - mfVolume].m = v;
+            snd.mixEdited(s);
+        }
+        else if (synth::Patch* patch = isSynthField(f) ? snd.stripPatch(s) : nullptr)
+        {
+            const int k = f - mfSynth;
+            if (k == synth::kEngine && patch->v[k] != v)
+                snd.stopPatch(s);
+            patch->v[k] = static_cast<int16_t>(v);
+        }
+        P().unlock();
+        return;
+    }
     const MoveFieldInfo& in = kMoveFieldInfo[f];
     v = v < in.lo ? in.lo : (v > in.hi ? in.hi : v);
     const Rhythm r = E().getRhythm(ch);
@@ -2320,10 +2722,91 @@ void Ui::setMoveField(int ch, int f, int v)
     E().setExpression(ch, x);
 }
 
+std::string Ui::moveBlob(int ch, int f) const
+{
+    const Expression x = E().getExpression(ch);
+    if (f == mfSound)
+        return x.output == ChannelOutput::sampler ? std::string()
+                                                  : P().sound().presetName(P().sound().partPreset(stripOf(ch)));
+    if (f >= mfModA && f <= mfModD)
+        return std::string(reinterpret_cast<const char*>(&x.mod[f - mfModA]), sizeof(Mod));
+    if (f == mfShift)
+        return std::string(reinterpret_cast<const char*>(&x.shift), sizeof(Shift));
+    if (f >= mfLane0 && f <= mfLaneLast)
+        return std::string(reinterpret_cast<const char*>(&x.lanes[f - mfLane0]), sizeof(Lane));
+    return std::string();
+}
+
+void Ui::setMoveBlob(int ch, int f, const std::string& b)
+{
+    Expression x = E().getExpression(ch);
+    if (f == mfSound)
+    {
+        // By name, so the same sound whatever SoundFont is loaded.
+        if (x.output == ChannelOutput::sampler || b.empty())
+            return;
+        Sound& snd = P().sound();
+        const int s = stripOf(ch);
+        for (int i = 0; i < snd.presetCount(); i++)
+            if (b == snd.presetName(i))
+            {
+                if (snd.partPreset(s) != i)
+                {
+                    P().lock();
+                    snd.setPartPreset(s, i);
+                    P().unlock();
+                }
+                return;
+            }
+        return;
+    }
+    if (b.size() != blobSize(f) || !blobSize(f))
+        return;
+    if (f >= mfModA && f <= mfModD)
+        memcpy(&x.mod[f - mfModA], b.data(), b.size());
+    else if (f == mfShift)
+        memcpy(&x.shift, b.data(), b.size());
+    else
+        memcpy(&x.lanes[f - mfLane0], b.data(), b.size());
+    E().setExpression(ch, x);
+}
+
 // "Melody chord Dyad 3rd", "Bed out", "ch 2 pulses +2".
 std::string Ui::moveItem(const MoveChange& m) const
 {
     std::string who = m.role ? kRoleNames[m.role] : "ch " + std::to_string(m.ch + 1);
+    if (m.field >= kMoveFields)
+    {
+        const int f = m.field;
+        char v[64];
+        if (isFxField(f))
+        {
+            if (fieldRel(f))
+                snprintf(v, sizeof(v), "%s %+d", kFxFields[f - mfFx].shown, m.value);
+            else if (f == mfFx + 8)
+                snprintf(v, sizeof(v), "Clouds %s", mi::cloudsModeName(m.value));
+            else
+                snprintf(v, sizeof(v), "%s %d", kFxFields[f - mfFx].shown, m.value);
+            return v;
+        }
+        if (f < mfSound)
+            snprintf(v, sizeof(v), "%s %+d", kMixFields[f - mfVolume].name, m.value);
+        else if (f == mfSound)
+            snprintf(v, sizeof(v), "sound %s", m.blob.c_str());
+        else if (f == mfSample)
+            snprintf(v, sizeof(v), "sample %s", P().sound().presetName(P().sound().monoSound(m.value)));
+        else if (f >= mfModA && f <= mfModD)
+            snprintf(v, sizeof(v), "mod %c", 'A' + (f - mfModA));
+        else if (f >= mfShift && f <= mfLaneLast)
+            snprintf(v, sizeof(v), "%s lane", kLaneNames[f - mfShift]);
+        else
+        {
+            char val[24];
+            synth::formatParam(f - mfSynth, m.value, val, sizeof(val));
+            snprintf(v, sizeof(v), "%s %s", synth::paramInfo(f - mfSynth).label, val);
+        }
+        return who + " " + v;
+    }
     const MoveFieldInfo& in = kMoveFieldInfo[m.field];
     char v[48];
     if (m.field == mfMute)
@@ -2377,26 +2860,56 @@ void Ui::recordStack()
     Move m;
     std::vector<MoveChange> byCh;
     for (int ch = 0; ch < kChannels; ch++)
-        for (int f = 0; f < kMoveFields; f++)
+    {
+        if (stackBefore[ch].size() != kMoveFieldIds)
+            return; // no stack began
+        const bool newSound = stackBlobs[ch][mfSound] != moveBlob(ch, mfSound);
+        const synth::Patch* patch = P().sound().stripPatch(stripOf(ch));
+        const int preset = P().sound().stripSynthPreset(stripOf(ch));
+        for (int f : allMoveFields())
         {
-            const int before = stackBefore[ch][f], after = moveField(ch, f);
-            if (before == after)
-                continue;
+            if (isFxField(f) && ch > 0)
+                continue; // the effects: once
             MoveChange c;
             c.ch = static_cast<uint8_t>(ch);
             c.field = static_cast<uint8_t>(f);
-            c.rel = kMoveFieldInfo[f].rel;
+            c.global = isFxField(f);
+            if (isBlobField(f))
+            {
+                c.blob = moveBlob(ch, f);
+                if (c.blob == stackBlobs[ch][f])
+                    continue;
+                byCh.push_back(c);
+                continue;
+            }
+            const int before = stackBefore[ch][f], after = moveField(ch, f);
+            if (before == after || after == kNoValue)
+                continue;
+            // A new sound brings its preset's settings: only those changed from it.
+            if (isSynthField(f) && newSound && patch && preset >= 0 &&
+                synth::preset(preset).v[f - mfSynth] == after)
+                continue;
+            c.rel = fieldRel(f) && before != kNoValue;
             c.value = static_cast<int16_t>(c.rel ? after - before : after);
             byCh.push_back(c);
         }
+    }
     // By role, where every channel of the role that changed did the same;
-    // else by channel.
+    // else by channel. The effects are no channel's.
     for (const MoveChange& c : byCh)
     {
+        if (c.global)
+        {
+            MoveChange g = c;
+            g.ch = 0;
+            m.changes.push_back(g);
+            continue;
+        }
         const int role = roles[c.ch];
         bool same = role != 0;
         for (const MoveChange& d : byCh)
-            if (role && roles[d.ch] == role && d.field == c.field && (d.value != c.value || d.rel != c.rel))
+            if (role && roles[d.ch] == role && d.field == c.field &&
+                (d.value != c.value || d.rel != c.rel || d.blob != c.blob))
                 same = false;
         MoveChange e = c;
         if (same)
@@ -2461,12 +2974,38 @@ void Ui::playMove(int slot)
         bool any = false;
         for (int ch = 0; ch < kChannels; ch++)
         {
-            if (c.role ? roles[ch] != c.role : ch != c.ch)
+            if (c.global ? ch != 0 : (c.role ? roles[ch] != c.role : ch != c.ch))
                 continue;
             any = true;
-            const int before = moveField(ch, c.field);
-            setMoveField(ch, c.field, c.rel ? before + c.value : c.value);
-            const int after = moveField(ch, c.field);
+            const int f = c.field;
+            if (isBlobField(f))
+            {
+                const std::string before = moveBlob(ch, f);
+                if (before == c.blob)
+                    continue;
+                MoveUndo u{static_cast<uint8_t>(ch), c.field, 0, 0, before, c.blob};
+                if (isPocketField(f))
+                    stackLanding.push_back([this, ch, f, b = c.blob] { setMoveBlob(ch, f, b); });
+                else
+                    setMoveBlob(ch, f, c.blob);
+                ret.undo.push_back(u);
+                continue;
+            }
+            const int before = moveField(ch, f);
+            if (before == kNoValue)
+                continue; // a synth setting, and this channel's sound isn't the synth's
+            int after;
+            if (isPocketField(f))
+            {
+                // Its value at the launch point, with the rest.
+                after = fieldClamp(f, c.rel ? before + c.value : c.value);
+                stackLanding.push_back([this, ch, f, after] { setMoveField(ch, f, after); });
+            }
+            else
+            {
+                setMoveField(ch, f, c.rel ? before + c.value : c.value);
+                after = moveField(ch, f);
+            }
             if (after != before)
                 ret.undo.push_back({static_cast<uint8_t>(ch), c.field, static_cast<int16_t>(before),
                                     static_cast<int16_t>(after)});
@@ -2530,8 +3069,30 @@ void Ui::applyReturn(const MoveReturn& r)
     P().lock();
     E().setImmediate(false);
     for (const MoveUndo& u : r.undo)
-        if (moveField(u.ch, u.field) == u.after)
-            setMoveField(u.ch, u.field, u.before);
+    {
+        const bool blob = isBlobField(u.field);
+        if (isPocketField(u.field))
+        {
+            // On the launch point it's due (this runs half a span ahead).
+            const MoveUndo w = u;
+            landAt(P().isPlaying() ? r.dueAt : 0, [this, w, blob] {
+                if (blob ? moveBlob(w.ch, w.field) == w.blobAfter : moveField(w.ch, w.field) == w.after)
+                {
+                    if (blob)
+                        setMoveBlob(w.ch, w.field, w.blobBefore);
+                    else
+                        setMoveField(w.ch, w.field, w.before);
+                }
+            });
+        }
+        else if (blob ? moveBlob(u.ch, u.field) == u.blobAfter : moveField(u.ch, u.field) == u.after)
+        {
+            if (blob)
+                setMoveBlob(u.ch, u.field, u.blobBefore);
+            else
+                setMoveField(u.ch, u.field, u.before);
+        }
+    }
     if (r.key)
     {
         const Key k = E().getGlobalKey();
@@ -2565,8 +3126,13 @@ std::string formatMove(const Move& m)
 {
     std::string s;
     for (const MoveChange& c : m.changes)
-        s += std::string(" ") + (c.role ? "R" + std::to_string(c.role) : "C" + std::to_string(c.ch + 1)) + "/" +
-             kMoveFieldInfo[c.field].name + "/" + (c.rel ? "+" : "=") + "/" + std::to_string(c.value);
+    {
+        s += std::string(" ") +
+             (c.global ? std::string("G") : c.role ? "R" + std::to_string(c.role) : "C" + std::to_string(c.ch + 1)) +
+             "/" + fieldName(c.field) + "/" + (c.rel ? "+" : "=") + "/" + std::to_string(c.value);
+        if (isBlobField(c.field))
+            s += "/" + toHex(c.blob); // a sound's name, a modulator or lane
+    }
     if (m.keyShift)
         s += " K/+/" + std::to_string(m.keyShift);
     if (m.keyScale >= 0)
@@ -2595,17 +3161,23 @@ Move parseMove(std::istringstream& l)
             return end && *end == 0 && !t.empty();
         };
         int v = 0;
-        if (p.size() == 4 && (p[0][0] == 'R' || p[0][0] == 'C'))
+        if ((p.size() == 4 || p.size() == 5) && !p[0].empty() && (p[0][0] == 'R' || p[0][0] == 'C' || p[0] == "G"))
         {
             int who = 0;
-            int f = -1;
-            for (int i = 0; i < kMoveFields; i++)
-                if (p[1] == kMoveFieldInfo[i].name)
-                    f = i;
-            if (f < 0 || !num(p[0].substr(1), who) || !num(p[3], v))
+            const int f = fieldByName(p[1]);
+            if (f < 0 || !num(p[3], v) || (p[0] != "G" && !num(p[0].substr(1), who)))
+                continue;
+            if ((p[0] == "G") != isFxField(f) || (p.size() == 5) != isBlobField(f))
                 continue;
             MoveChange c;
-            if (p[0][0] == 'R')
+            if (p.size() == 5)
+            {
+                if (!fromHex(p[4], c.blob) || (blobSize(f) && c.blob.size() != blobSize(f)))
+                    continue; // a modulator or lane from another version
+            }
+            if (p[0] == "G")
+                c.global = true;
+            else if (p[0][0] == 'R')
             {
                 if (who < 1 || who > 4)
                     continue;
@@ -2880,13 +3452,22 @@ void Ui::home(bool keep)
             say("Couldn't keep what's playing as home");
             return;
         }
+        homeSound = soundText();
         savePocketIfMissing(true);
         const int slot = library::currentSlot();
         say(std::string("What's playing is home now") + (slot ? " (saved into set " + std::to_string(slot) + ")" : ""));
     }
     else if (library::returnHome())
     {
+        // Home's sounds: as they were when a scene took over, else the set's.
+        std::string text = homeSound;
+        if (text.empty() && pendingPocket == 0 && library::currentSlot() > 0)
+        {
+            std::ifstream f(library::slotPath(library::currentSlot(), ".pocket"));
+            text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        }
         applyPendingPocket();
+        landSound(text, 0xFF);
         forgetShapes(); // the channels are the scene's now
         say(std::string("Home") + (P().isPlaying() ? " at the launch point" : ""));
     }
@@ -3006,6 +3587,12 @@ void Ui::release(Button b)
 void Ui::update(uint32_t ms)
 {
     now = ms;
+    if (E().getChangeCount() != partsCount)
+    {
+        fixParts();
+        partsCount = E().getChangeCount();
+    }
+    landingTick();
     undoWatch();
     // Recording: stopped some other way, and the files done.
     Recorder& rec = P().sound().recorder();

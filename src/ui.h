@@ -43,6 +43,10 @@ enum class Button : uint8_t
 // 3rd, muted), and channels by role where they have one.
 constexpr int kMoves = 4;
 constexpr int kMoveFields = 21;
+// Fields 0-20 are the channel's music; past them its strip (mix, sound),
+// its Mono sample, its modulators and lanes (kept whole, as `blob`), its
+// synth patch's settings, and the effects (`global`: no channel).
+constexpr int kMoveFieldIds = 160;
 struct MoveChange
 {
     uint8_t role = 0; // 1-4: every channel with this role; 0: channel ch
@@ -50,6 +54,8 @@ struct MoveChange
     uint8_t field = 0;
     bool rel = false; // value is a change, not a value
     int16_t value = 0;
+    bool global = false; // the effects: no channel
+    std::string blob;    // a sound's name; a modulator or lane as it was
 };
 struct Move
 {
@@ -68,6 +74,7 @@ struct MoveUndo
 {
     uint8_t ch, field;
     int16_t before, after;
+    std::string blobBefore, blobAfter;
 };
 struct MoveReturn
 {
@@ -248,7 +255,9 @@ class Ui
     // Moves (see Move).
     Move moves[kMoves];
     Move lastStack;               // the last stack launched, as a move
-    int16_t stackBefore[8][kMoveFields];
+    std::vector<int> stackBefore[8];         // by field id
+    std::vector<std::string> stackBlobs[8];  // the kept-whole fields
+    std::vector<std::function<void()>> stackLanding; // a move's Pocket changes, for its launch point
     uint8_t stackRoot = 0, stackScale = 0;
     int16_t stackProgStart = -1;  // the stack's progression, for its move
     bool stackProgTrimmed = false, stackProgOff = false;
@@ -256,6 +265,8 @@ class Ui
     std::vector<MoveReturn> returns;      // moves landed, coming back
     int moveField(int ch, int f) const;
     void setMoveField(int ch, int f, int v);
+    std::string moveBlob(int ch, int f) const;
+    void setMoveBlob(int ch, int f, const std::string& b);
     void recordStack();
     void returnTick();
     void applyReturn(const MoveReturn& r);
@@ -313,6 +324,22 @@ class Ui
     void scene(int s, bool save);
     void home(bool keep);
     void startRecording();
+    // The Pocket's sounds and mix with the music: scenes keep theirs, and
+    // they land with the scene, on its launch point.
+    struct Landing
+    {
+        uint32_t at;
+        std::function<void()> f;
+    };
+    std::vector<Landing> landings;
+    std::string homeSound; // home's sounds and mix, kept when a scene took over
+    uint32_t partsCount = ~0u;
+    std::string soundText() const;
+    void landSound(const std::string& text, uint8_t channels);
+    uint32_t nextLaunch() const;
+    void landAt(uint32_t at, std::function<void()> f);
+    void landingTick();
+    void fixParts();
     static constexpr size_t kUndoSteps = 32;
     std::vector<std::vector<uint8_t>> undoSteps; // oldest first
     std::vector<uint8_t> undoBase;               // the music as it settled last

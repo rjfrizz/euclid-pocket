@@ -12,9 +12,10 @@ so a Tracker set (`Sets/*.eus`) plays here.
 ## Sound
 
 - **SoundFonts** (`.sf2`, played with [TinySoundFont](https://github.com/schellingb/TinySoundFont)):
-  put them in `sounds/`. Each of the engine's MIDI channels 1-16 is a *part*
-  playing one preset of the SoundFont, like a multitimbral GM module; a
-  channel's **Sound** row picks its part's preset. Sampler-output channels
+  put them in `sounds/`. Each channel plays through its own *part* (channel
+  1 is part 1, on MIDI channel 1), playing one preset, like a multitimbral
+  GM module; a channel's **Sound** row picks it. (There's no Part setting:
+  sets from the Tracker that share parts get one each as they load.) Sampler-output channels
   ("Mono") pick a sound per channel instead, one note at a time; their list
   starts with the samples, then the synth's presets, then the SoundFont's,
   so a sample stays the same whatever SoundFont is loaded.
@@ -101,7 +102,7 @@ Bluetooth adds roughly 10-20 ms with some jitter; USB is tighter.
 until you stop, and the header shows REC and the time. Each take goes in
 `recordings/<date> <time>/` in the app's folder: `mix.wav`, the stereo
 master as you hear it, and a file for each strip a playing channel uses
-(`ch1 Bass.wav`, `ch3+4 Pads.wav` when channels share a part), with its
+(`ch1 Bass.wav`, `ch2 Pads.wav`), with its
 volume and pan but before the reverb, delay and Clouds. All are 24-bit,
 48 kHz, the same length, and start together, so they line up in a DAW;
 they run on 2 seconds after stop for the effects to ring out. Only the
@@ -209,15 +210,18 @@ dyads, mute the bed (B, or Select + B for a role), change pulses (B + the
 D-pad), the key, any channel setting. The footer lists what's stacked, and
 the channels in it have amber numbers; a rhythm change previews in its
 strip. Let go without changing anything and L2 is a page back, as ever.
-Sounds, the mixer and the Synth page still change at once; scenes, sets
-and projects launch on their own (let go of L2 first). Fill, Freeze and
+Sounds, the mixer and the Synth page change at once while you hold L2 (so
+you hear what you pick), and they're kept with the stack's move; scenes,
+sets and projects launch on their own (let go of L2 first). Fill, Freeze and
 Heat are played live, so they aren't stacked.
 
 **Moves** (the Sets page, under the set slots): a stack kept to play again
 over any scene. Launch a stack you like, then **A + B** on a Move tile keeps
 it. What it changed is kept as changes, so it does the same thing to
-different music: amounts relative (pulses +2, octave up, key up a 4th),
-choices as they were (chord Dyad 3rd, mode, mutes, a progression), and
+different music: amounts relative (pulses +2, octave up, key up a 4th, a
+strip's volume +10, its Clouds send, the reverb level), choices as they
+were (chord Dyad 3rd, mode, mutes, a progression, a sound by its name, a
+synth setting, Clouds' mode), a modulator or lane as it was, whole, and
 channels by their role where they have one (the Melody, the Bed), so a
 move finds them in any set. **A + left / right** on the tile sets when it
 comes back: it stays, or after 1, 2, 4 or 8 bars, when what it changed goes
@@ -236,7 +240,7 @@ with it). Saved in the set; the engine does them, so the Tracker has them.
 
 **Role** (a channel's settings, under On): what the channel is for: Bed,
 Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it
-(its rhythm at the launch point; its sound too, if its part is its own):
+(its rhythm at the launch point; its sound and mix too):
 - **Bed**: slow (1/4), two pulses in 8, 7th chords voice-led, held legato,
   octave 4, Warm Pad.
 - **Bass**: roots and fifths in SEQ, 1/8, five pulses in 16, Saw Bass,
@@ -365,8 +369,8 @@ the note, leading into a chord's top note. For "every Nth note", set Advance
 to Pulse and Length to N, with a grace on one step and the rest `-`. On a
 one-shot sample (a drum) any grace is the same hit again: a flam, or a drag.
 
-**Mixer** has a strip for each channel (its part's, or its Mono output's;
-channels sharing a part share one), then **Effects** at the right: left /
+**Mixer** has a strip for each channel (its part's, or its Mono output's),
+then **Effects** at the right: left /
 right moves along them, up / down through the settings. Each strip sends
 to the reverb, the delay and **Clouds**; right again from Effects shows
 Clouds' own settings.
@@ -401,7 +405,12 @@ right between them, A + D-pad to change a setting, A + B back to the preset.
 **A** (on letting go) loads a slot or launches a scene, **A + B** saves what's
 playing into it. Scenes A-D are snapshots of all 8 channels and the key;
 launching one lands at the launch point. **Home** is the set as it was
-saved (A on it plays it; A + B keeps what's playing as home). A new
+saved (A on it plays it; A + B keeps what's playing as home). Scenes keep
+the sounds and mix too: each channel's sound and synth settings, its strip
+(volume, pan, filter, sends) and the effects, and launching one brings
+them on its launch point with the music (just ahead of it, so the notes
+on it play the new sound); Home brings back its own. Scenes saved before
+this version have none kept, so they leave the sounds as they are. A new
 project starts with set 1 loaded (empty), so scenes saved before you load
 anything are set 1's, and loading set 1 later brings them back rather than
 losing them; the same at start-up when no set is loaded and set 1 is empty.
@@ -428,7 +437,8 @@ as on the Tracker with Shift held).
   `current.scn` (the working state and its scenes, saved on quit and when
   Android puts the app away, loaded at start), and the slots `set1.eus` to
   `set8.eus` with their scenes (`set1.scn`...) and the Pocket's sounds and
-  mix (`set1.pocket`...). (Older versions kept the working state in
+  mix (`set1.pocket`...), and each scene's sounds and mix beside its scenes
+  (`current.pscn`, `set1.pscn`...; the Tracker ignores them). (Older versions kept the working state in
   `pocket.eus`; it's read once if there's no `current.eus`.)
 - `projects/NAME/Euclid/` - a whole project: the working state, its scenes,
   the 8 slots and theirs, and the Pocket's sounds and mix for each, laid out

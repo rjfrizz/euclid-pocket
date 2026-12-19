@@ -24,6 +24,53 @@ uint32_t changeAtSlot = 0;
 
 uint8_t sceneImage[kScenes][kSetFileSize];
 uint16_t sceneLength[kScenes] = {};
+std::string scenePockets[kScenes]; // each scene's sounds and mix (the screen's text)
+
+// A .scn's Pocket side: the same name with .pscn.
+std::string pocketSide(const std::string& scn)
+{
+    return (fs::path(scn).replace_extension(".pscn")).string();
+}
+
+void readPockets(const std::string& scn)
+{
+    for (std::string& p : scenePockets)
+        p.clear();
+    std::ifstream in(pocketSide(scn));
+    std::string line;
+    int s = -1;
+    while (std::getline(in, line))
+    {
+        if (line.rfind("scene ", 0) == 0)
+        {
+            s = atoi(line.c_str() + 6);
+            if (s < 0 || s >= kScenes)
+                s = -1;
+        }
+        else if (line == "end")
+            s = -1;
+        else if (s >= 0)
+            scenePockets[s] += line + "\n";
+    }
+}
+
+void writePockets(const std::string& scn)
+{
+    std::string text;
+    for (int s = 0; s < kScenes; s++)
+        if (sceneLength[s] && !scenePockets[s].empty())
+            text += "scene " + std::to_string(s) + "\n" + scenePockets[s] + "end\n";
+    std::error_code ec;
+    if (text.empty())
+    {
+        fs::remove(pocketSide(scn), ec);
+        return;
+    }
+    std::ofstream out(pocketSide(scn) + ".tmp", std::ios::binary);
+    out << text;
+    out.close();
+    fs::rename(pocketSide(scn) + ".tmp", pocketSide(scn), ec);
+}
 uint8_t homeImage[kSetFileSize];
 uint16_t homeLength = 0;
 int playing = -1; // -1 home, a scene, or kElsewhere
@@ -58,7 +105,14 @@ bool writeFile(const std::string& path, const uint8_t* data, size_t n)
     return !ec;
 }
 
+bool readScenesOnly(const std::string& path);
 bool readScenes(const std::string& path)
+{
+    readPockets(path);
+    return readScenesOnly(path);
+}
+
+bool readScenesOnly(const std::string& path)
 {
     for (uint16_t& l : sceneLength)
         l = 0;
@@ -87,7 +141,14 @@ bool readScenes(const std::string& path)
     return true;
 }
 
+bool writeScenesOnly(const std::string& path);
 bool writeScenes(const std::string& path)
+{
+    writePockets(path);
+    return writeScenesOnly(path);
+}
+
+bool writeScenesOnly(const std::string& path)
 {
     std::vector<uint8_t> b = {'E', 'U', 'S', 'N', kScenesVersion, kScenes, 0, 0};
     for (int s = 0; s < kScenes; s++)
@@ -129,9 +190,10 @@ namespace
 // The files a project holds, as the Tracker's, then the Pocket's.
 std::vector<std::string> projectFiles()
 {
-    std::vector<std::string> names = {"current.eus", "current.scn", "chain.chn", "progress.prg", "current.pocket"};
+    std::vector<std::string> names = {"current.eus",  "current.scn",    "chain.chn",
+                                      "progress.prg", "current.pocket", "current.pscn"};
     for (int s = 1; s <= kSlots; s++)
-        for (const char* ext : {".eus", ".scn", ".pocket"})
+        for (const char* ext : {".eus", ".scn", ".pocket", ".pscn"})
             names.push_back("set" + std::to_string(s) + ext);
     return names;
 }
@@ -193,6 +255,8 @@ void newProject()
             fs::remove(fs::path(dir) / n, ec);
     for (uint16_t& l : sceneLength)
         l = 0;
+    for (std::string& t : scenePockets)
+        t.clear();
     playing = -1;
     homeLength = 0;
     slotOfState = 0;
@@ -434,6 +498,18 @@ bool recallSceneFor(int s, uint8_t mask)
 }
 
 bool hasScene(int s) { return s >= 0 && s < kScenes && sceneLength[s] > 0; }
+
+void setScenePocket(int s, const std::string& text)
+{
+    if (s >= 0 && s < kScenes)
+        scenePockets[s] = text;
+}
+
+const std::string& scenePocket(int s)
+{
+    static const std::string none;
+    return s >= 0 && s < kScenes ? scenePockets[s] : none;
+}
 
 bool sceneSummary(int s, uint8_t& playingMask, uint8_t& root, uint8_t& scale)
 {

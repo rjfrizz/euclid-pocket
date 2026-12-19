@@ -57,6 +57,11 @@ bool recallScene(int scene); // false if it's empty
 // all of them back.
 bool recallSceneFor(int scene, uint8_t channels);
 bool hasScene(int scene);
+// A scene's sounds and mix (the screen's text, kept beside the scenes in
+// a .pscn file; the Tracker ignores it): set before saveScene() or
+// setScene(), which write it. Empty for a scene saved without it.
+void setScenePocket(int scene, const std::string& text);
+const std::string& scenePocket(int scene);
 // What a stored scene holds at a glance: its key, and the channels
 // playing in it (on and not muted, bit per channel). False if it's empty
 // or from an older set format.
