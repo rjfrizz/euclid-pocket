@@ -403,6 +403,15 @@ void Sound::renderBlock(float* out, int frames)
     memset(reverbIn, 0, bytes);
     memset(delayIn, 0, bytes);
     memset(cloudsIn, 0, bytes);
+    // Dynamics: this block's level, a glide from the last.
+    {
+        const float target = powf(10.0f, dynTarget.load(std::memory_order_relaxed) / 20.0f);
+        const float k = 1.0f - expf(-static_cast<float>(frames) / (0.04f * static_cast<float>(sampleRate)));
+        const float from = dynGain, to = dynGain + (target - dynGain) * k;
+        for (int i = 0; i < frames; i++)
+            dynRamp[i] = from + (to - from) * static_cast<float>(i + 1) / static_cast<float>(frames);
+        dynGain = to;
+    }
     // Recording: each recorded strip's block (silence unless it plays).
     const bool recording = rec.recording();
     if (recording)
@@ -447,7 +456,7 @@ void Sound::renderBlock(float* out, int frames)
         float peak = peaks[s] * meterFall;
         for (int i = 0; i < frames; i++)
         {
-            const float l = strip[2 * i] * gl, r = strip[2 * i + 1] * gr;
+            const float l = strip[2 * i] * gl * dynRamp[i], r = strip[2 * i + 1] * gr * dynRamp[i];
             out[2 * i] += l;
             out[2 * i + 1] += r;
             reverbIn[2 * i] += l * rs;

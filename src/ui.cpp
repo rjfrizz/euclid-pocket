@@ -4232,6 +4232,8 @@ void Ui::heatTick(bool force)
         }
     }
     E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
+    // And the level, so held notes follow too: up to +3 dB hot, -9 dB cool.
+    P().sound().setDynamics(heatDir > 0 ? 3.0f * h : -9.0f * h);
 }
 
 // Heat off: each channel back as it was (restore), or left as it is (a
@@ -4243,6 +4245,7 @@ void Ui::heatStop(bool restore)
     heating = false;
     heat = 0;
     heatDir = 1;
+    P().sound().setDynamics(0); // back at once: the subito
     if (restore)
         for (int ch = 0; ch < kChannels; ch++)
         {

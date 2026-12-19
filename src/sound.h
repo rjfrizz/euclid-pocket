@@ -158,6 +158,11 @@ class Sound
     // Interleaved stereo.
     void render(float* out, int frames);
 
+    // Dynamics (Heat and Cool): every strip's level, in dB, glided to
+    // (about 40 ms), so notes already sounding swell and fade too, before
+    // the effects.
+    void setDynamics(float db) { dynTarget = db; }
+
     // The recorder: the mix, and the strips it names (Recorder::strips).
     Recorder& recorder() { return rec; }
 
@@ -186,6 +191,9 @@ class Sound
     mi::Clouds* clouds = nullptr;
     Recorder rec;
     int cloudsNote = 0; // Pitch from's last note (audio thread)
+    std::atomic<float> dynTarget{0}; // dB (screen thread)
+    float dynGain = 1;     // as heard, gliding to it
+    float dynRamp[kBlock]; // this block's
     float recStrip[kStrips][2 * kBlock]; // each strip's block, for the recorder
     Limiter limiter;
     float peaks[kStrips] = {};
