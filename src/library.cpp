@@ -19,6 +19,7 @@ Engine& E() { return euclidEngine; }
 
 std::string dir;
 int slotOfState = 0;
+void adoptFirstSlot();
 uint32_t changeAtSlot = 0;
 
 uint8_t sceneImage[kScenes][kSetFileSize];
@@ -177,6 +178,7 @@ bool openProject(const std::string& euclidDir)
     uint8_t slot = 0;
     slotOfState = readSet(current(".eus"), &slot) ? slot : 0;
     readScenes(current(".scn"));
+    adoptFirstSlot();
     E().stopProgression(); // as at start-up
     changeAtSlot = E().getChangeCount();
     return true;
@@ -194,6 +196,7 @@ void newProject()
     playing = -1;
     homeLength = 0;
     slotOfState = 0;
+    adoptFirstSlot(); // set 1, so scenes saved go into it
     // Each channel's music cleared; where it plays (on, part, output) stays,
     // as the Tracker's new project. All at the launch point while playing.
     E().setImmediate(false);
@@ -251,6 +254,7 @@ bool boot()
     if (ok)
         slotOfState = slot;
     readScenes(current(".scn"));
+    adoptFirstSlot();
     // A progression starts when it's played (or a scene brings it), not at
     // start-up, as on the Tracker.
     E().stopProgression();
@@ -330,6 +334,25 @@ void saveIntoSlot()
             writeFile(slotPath(slotOfState, ".eus"), homeImage, homeLength);
     }
     writeScenes(slotPath(slotOfState, ".scn"));
+}
+} // namespace
+
+namespace
+{
+// No slot loaded, and set 1 has nothing saved: set 1 is the loaded set, so
+// the scenes saved (now, and any already here) are set 1's, and loading
+// set 1 later doesn't lose them.
+void adoptFirstSlot()
+{
+    std::error_code ec;
+    if (slotOfState != 0 || fs::exists(slotPath(1, ".eus"), ec))
+        return;
+    slotOfState = 1;
+    bool scenes = false;
+    for (uint16_t l : sceneLength)
+        scenes |= l > 0;
+    if (scenes)
+        saveIntoSlot();
 }
 } // namespace
 

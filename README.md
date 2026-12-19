@@ -401,7 +401,10 @@ right between them, A + D-pad to change a setting, A + B back to the preset.
 **A** (on letting go) loads a slot or launches a scene, **A + B** saves what's
 playing into it. Scenes A-D are snapshots of all 8 channels and the key;
 launching one lands at the launch point. **Home** is the set as it was
-saved (A on it plays it; A + B keeps what's playing as home).
+saved (A on it plays it; A + B keeps what's playing as home). A new
+project starts with set 1 loaded (empty), so scenes saved before you load
+anything are set 1's, and loading set 1 later brings them back rather than
+losing them; the same at start-up when no set is loaded and set 1 is empty.
 
 Loading a slot shows its scenes and home but doesn't play them: what's
 playing (set 1's scene A, say) plays on until you launch one of the new
