@@ -1710,7 +1710,10 @@ void Ui::loadSlot(int slot)
 void Ui::forgetShapes()
 {
     for (Shaped& sh : shaped)
+    {
         sh.on = false;
+        sh.climb = 0;
+    }
 }
 
 // The loaded set's sounds and mix, when its music first plays.
@@ -3267,15 +3270,41 @@ void Ui::shapeNotes(Button b)
     }
     // Pitch: semitones onto Transpose, kept within its two octaves either
     // way (an octave folded back if it would go past).
-    const int by = b == Button::up ? 12 : (b == Button::down ? -12 : (b == Button::right ? 7 : 5));
-    int t = x.transpose + by;
-    while (t > kMaxTranspose)
-        t -= 12;
-    while (t < -kMaxTranspose)
-        t += 12;
+    if (was.climb && x.transpose != was.expect)
+        was.climb = 0; // changed some other way since
+    auto fold = [](int t) {
+        while (t > kMaxTranspose)
+            t -= 12;
+        while (t < -kMaxTranspose)
+            t += 12;
+        return t;
+    };
+    int t;
+    const char* what;
+    const int n = was.climb < 0 ? -was.climb : was.climb;
+    if ((b == Button::left && was.climb > 0) || (b == Button::right && was.climb < 0))
+    {
+        // The other way, after fifths (or fourths) up: one of them back down.
+        const bool fifths = was.climb > 0;
+        t = fold(x.transpose - was.climbed[n - 1]);
+        was.climb = static_cast<int8_t>(fifths ? was.climb - 1 : was.climb + 1);
+        what = was.climb ? (fifths ? "down a fifth" : "down a fourth")
+                         : (fifths ? "down a fifth, back where it was" : "down a fourth, back where it was");
+    }
+    else
+    {
+        const int by = b == Button::up ? 12 : (b == Button::down ? -12 : (b == Button::right ? 7 : 5));
+        t = fold(x.transpose + by);
+        what = by == 12 ? "up an octave" : (by == -12 ? "down an octave" : (by == 7 ? "up a fifth" : "up a fourth"));
+        if ((b == Button::right || b == Button::left) && n < 48)
+        {
+            was.climbed[n] = static_cast<int8_t>(t - x.transpose); // as folded
+            was.climb = static_cast<int8_t>(b == Button::right ? n + 1 : -(n + 1));
+        }
+    }
     x.transpose = static_cast<int8_t>(t);
+    was.expect = x.transpose;
     E().setExpression(ch, x);
-    const char* what = by == 12 ? "up an octave" : (by == -12 ? "down an octave" : (by == 7 ? "up a fifth" : "up a fourth"));
     snprintf(buf, sizeof(buf), "%s (transposed %+d)", what, t);
     say(who + buf);
 }

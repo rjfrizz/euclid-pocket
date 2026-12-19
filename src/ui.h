@@ -365,6 +365,13 @@ class Ui
         int8_t transpose = 0;
         uint8_t direction = 0; // euclid::NoteDirection
         uint8_t division = 0;  // euclid::Division
+        // Select + right / left: the fifths (+) or fourths (-) gone up, each
+        // step's change (folded at two octaves), so the other way takes
+        // them back one by one; and the transpose they left, to notice
+        // another change (an undo, the setting) and start afresh.
+        int8_t climb = 0;
+        int8_t climbed[48] = {};
+        int8_t expect = 0;
     };
     Shaped shaped[8];
     void shapeNotes(Button b);

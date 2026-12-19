@@ -193,7 +193,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | L1 / R1 | Q / E | previous / next channel |
 | L2 / R2 | 1 / 3 | page: Settings, Mods, Lanes, Mixer, Synth, Sets (L2 tapped) |
 | L2 held | 1 held | **Stack**: changes wait, and land together at the launch point when L2 is let go |
-| Select + D-pad | Tab + arrows | the channel's notes: up an octave (up), down an octave (down), up a fifth (right), up a fourth (left), through its Transpose (an octave folded back past ±24) |
+| Select + D-pad | Tab + arrows | the channel's notes: up an octave (up), down an octave (down), up a fifth (right), up a fourth (left), through its Transpose (an octave folded back past ±24). After fifths up, left takes them back down a fifth at a time to where it was, and only then goes up a fourth; after fourths up, right does the same |
 | Select + X | Tab + A | the channel's notes the other way round (Order Back, or Fwd again) |
 | Select + Z | Tab + D | the channel's notes twice as fast (Division: 1/4 to 1/8, 1/8 to 1/16, 1/16 to 1/32, 1/8T to 1/16T); again: back |
 | Select + A | Tab + Z | undo: the music as it was before the last edit (notes, rhythms, lanes, key, scenes launched, these transforms), up to 32 steps back, landing at the launch point; sounds and the mix aren't in it |
