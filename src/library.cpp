@@ -515,12 +515,20 @@ bool sceneSummary(int s, uint8_t& playingMask, uint8_t& root, uint8_t& scale)
 {
     if (s < 0 || s >= kScenes)
         return false;
-    // This version's records, or version 12's (before the Grace lane).
+    // This version's records, or an older one's (each file size its own:
+    // a scene saved before an update still shows what it plays).
     size_t record;
-    if (sceneLength[s] == kSetFileSize && sceneImage[s][4] == kSetVersion)
+    const uint8_t version = sceneLength[s] > 4 ? sceneImage[s][4] : 0;
+    if (sceneLength[s] == kSetFileSize && version == kSetVersion)
         record = kSetChannelSize;
-    else if (sceneLength[s] == kSetV12FileSize && sceneImage[s][4] == 12)
+    else if (sceneLength[s] == kSetV13FileSize && version == 13)
+        record = kSetV13ChannelSize;
+    else if (sceneLength[s] == kSetV12FileSize && version == 12)
         record = kSetV12ChannelSize;
+    else if (sceneLength[s] == kSetV11FileSize && version == 11)
+        record = kSetV12ChannelSize;
+    else if (sceneLength[s] == kSetV10FileSize && version == 10)
+        record = kSetV10ChannelSize;
     else
         return false;
     const uint8_t* img = sceneImage[s];
