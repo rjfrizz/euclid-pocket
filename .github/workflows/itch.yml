@@ -1,0 +1,96 @@
+# A release build of main, for distributing (itch.io): optimized and not
+# debuggable, signed with the same release key as the Obtainium builds and
+# numbered as the latest of them, so it installs over them and they over
+# it. Run by hand (Actions > Release APK > Run workflow); it lands as a
+# pre-release (itch-0.1.N), which Obtainium leaves alone, and as a run
+# artifact.
+name: Release APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the pre-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: euclid-pocket
+
+      # The engine, from tracker-euclid.
+      - uses: actions/checkout@v4
+        with:
+          repository: rjfrizz/tracker-euclid
+          ref: generative
+          path: tracker-custom
+          sparse-checkout: core/source
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: NDK and CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+
+      - name: SDL2 source
+        run: |
+          mkdir -p euclid-pocket/external/SDL2
+          curl -sSfL https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz \
+            | tar xz --strip-components=1 -C euclid-pocket/external/SDL2
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.POCKET_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::No POCKET_KEYSTORE_BASE64 secret: a release build must be signed with the release key"
+            exit 1
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/pocket.p12"
+          echo "POCKET_KEYSTORE=$RUNNER_TEMP/pocket.p12" >> "$GITHUB_ENV"
+
+      # The version of the latest Obtainium release (build-N).
+      - name: Version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh release list --repo "${{ github.repository }}" --exclude-pre-releases --limit 1 \
+                --json tagName -q '.[0].tagName' | sed 's/^build-//')
+          echo "BUILD_NUMBER=${n:-${{ github.run_number }}}" >> "$GITHUB_ENV"
+
+      # The licences in the APK too (assets/), as they're distributed with it.
+      - name: Notices
+        run: cp euclid-pocket/LICENSE euclid-pocket/NOTICE.md euclid-pocket/assets/
+
+      - name: Build
+        working-directory: euclid-pocket/android
+        env:
+          POCKET_KEYSTORE_PASSWORD: ${{ secrets.POCKET_KEYSTORE_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon -PbuildNumber=$BUILD_NUMBER
+          cp app/build/outputs/apk/release/app-release.apk euclid-pocket-0.1.$BUILD_NUMBER.apk
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs euclid-pocket-0.1.$BUILD_NUMBER.apk | head -3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: euclid-pocket-release-apk
+          path: euclid-pocket/android/euclid-pocket-0.1.${{ env.BUILD_NUMBER }}.apk
+
+      - name: Pre-release
+        working-directory: euclid-pocket/android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="itch-0.1.$BUILD_NUMBER"
+          gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" "euclid-pocket-0.1.$BUILD_NUMBER.apk" \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
+            --title "EUCLID Pocket 0.1.$BUILD_NUMBER (release build)" \
+            --notes "A release build of 0.1.$BUILD_NUMBER for distributing: optimized, signed with the same key as the Obtainium builds."
