@@ -112,7 +112,9 @@ app's own sound is recorded, not what a MIDI device plays.
 No SoundFont comes with the app: it starts on the built-in synth, with
 `assets/sets/tracker-current.eus` copied into `sets/` on first run. For
 piano or GM sounds, add a free SoundFont to `sounds/`, such as
-GeneralUser GS or a Salamander Grand Piano conversion.
+GeneralUser GS or a Salamander Grand Piano conversion. It loads when the app
+starts. With two or more in `sounds/`, a **SoundFont** row appears in
+Settings (right column) to pick which one is loaded; the choice is saved.
 
 ## Building on the Mac
 

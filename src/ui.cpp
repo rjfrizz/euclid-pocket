@@ -525,6 +525,12 @@ const Row kGlobalRows[] = {
      fmtOnOff, 0, 1, 1},
     // Record: armed, Start records the mix and each playing channel until
     // it's stopped (recordings/, Ui::startRecording).
+    // Which SoundFont in sounds/ is loaded; shown only with two or more there.
+    {"SoundFont", [](Ui& u) { return u.fontFile(); }, [](Ui& u, int v) { u.chooseFont(v); },
+     [](Ui& u, int v, char* o, size_t n) {
+         copyText(o, n, v > 0 && v < u.fontCount() ? fs::path(u.fontName(v)).stem().string().c_str() : "None");
+     },
+     1, 1, 1, [](Ui& u) { return u.fontCount() - 1; }},
     {"Record", [](Ui& u) { return u.recordArmed ? 1 : 0; }, [](Ui& u, int v) { u.recordArmed = v != 0; },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "With Start" : "Off"); }, 0, 1, 1},
     // Heat's harmony: as it builds, richer chords, guide tones then bebop,
@@ -1190,8 +1196,28 @@ const char* targetName(int t)
     return "?";
 }
 
-const Row& rowAt(int column, int index) { return column == 0 ? kChannelRows[index] : kGlobalRows[index]; }
-int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount; }
+// The SoundFont row is there only with two or more SoundFonts in sounds/
+// (fonts[0] is "none"); without it the rows after it move up one.
+bool gSoundFontRow = false;
+int soundFontRowIndex()
+{
+    static const int i = [] {
+        for (int k = 0; k < kGlobalRowCount; k++)
+            if (std::string(kGlobalRows[k].label) == "SoundFont")
+                return k;
+        return kGlobalRowCount;
+    }();
+    return i;
+}
+const Row& rowAt(int column, int index)
+{
+    if (column == 0)
+        return kChannelRows[index];
+    if (!gSoundFontRow && index >= soundFontRowIndex())
+        index++;
+    return kGlobalRows[index];
+}
+int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount - (gSoundFontRow ? 0 : 1); }
 int rowHi(Ui& u, const Row& r) { return r.hiFn ? r.hiFn(u) : r.hi; }
 
 // Layout, in the 1240 x 1080 screen.
@@ -1786,6 +1812,7 @@ void Ui::scanFiles()
     };
     sets = list(fs::path(dir) / "sets", ".eus");
     fonts = list(fs::path(dir) / "sounds", ".sf2");
+    gSoundFontRow = fonts.size() >= 2;
     fonts.insert(fonts.begin(), ""); // the built-in synth
 }
 
