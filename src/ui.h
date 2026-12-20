@@ -108,6 +108,21 @@ class Canvas
     virtual int textWidth(const char* s, int size, Weight w = Weight::regular) = 0;
 };
 
+// What a performance key (X, Y, Z) can do.
+enum PerformAct
+{
+    kActFill = 0,
+    kActFreeze,
+    kActHeat,
+    kActModes,  // every channel (but drums) in one mode
+    kActChords, // every single note a chord
+    kActSpeed,  // double time (half, four times, triplets)
+    kActSpread, // the chords spread
+    kActTranspose,
+    kPerformActions
+};
+const char* performActionName(int a);
+
 class Ui
 {
   public:
@@ -390,6 +405,22 @@ class Ui
     bool adjusted[3] = {};    // the D-pad played it during this press
     uint32_t performDown[3] = {}, performUp[3] = {};
     static int performIndex(Button b) { return b == Button::x ? 0 : (b == Button::y ? 1 : (b == Button::z ? 2 : -1)); }
+    static Button performButton(int k);
+    // What X, Y and Z do (Settings: X / Y / Z button), and what the
+    // assignable ones last picked with the D-pad.
+    int performAct[3] = {kActFill, kActFreeze, kActHeat};
+    int pickMode = 0, pickChord = 1, pickInversion = 0, pickSpeed = 0, pickSpread = 1, pickTranspose = 1;
+    int actionOf(Button b) const;
+    bool actionHeld(int a) const;   // a key with it held
+    bool actionOn(int a) const;     // held or stuck
+    bool actionActive(int a) const; // the engine (or Heat) doing it
+    uint8_t performMask() const;
+    std::string performText(int a) const;
+    bool performingAny() const;
+  public:
+    void setPerformAction(int key, int action);
+    int performAction(int key) const { return key >= 0 && key < 3 ? performAct[key] : 0; }
+  private:
     void setsAction(bool save);
     void drawSets(Canvas& c);
 

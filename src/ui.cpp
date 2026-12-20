@@ -531,6 +531,13 @@ const Row kGlobalRows[] = {
     // a chromatic walking bass and tritone subs (Engine::setHeatHarmony).
     {"Heat harmony", [](Ui&) { return E().getHeatHarmony() ? 1 : 0; }, [](Ui&, int v) { E().setHeatHarmony(v != 0); },
      fmtOnOff, 0, 1, 1},
+    // What X, Y and Z play while held (the right stick is Z on the Nova).
+    {"X button", [](Ui& u) { return u.performAction(0); }, [](Ui& u, int v) { u.setPerformAction(0, v); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, performActionName(v)); }, 0, kPerformActions - 1, 1},
+    {"Y button", [](Ui& u) { return u.performAction(1); }, [](Ui& u, int v) { u.setPerformAction(1, v); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, performActionName(v)); }, 0, kPerformActions - 1, 1},
+    {"Z button", [](Ui& u) { return u.performAction(2); }, [](Ui& u, int v) { u.setPerformAction(2, v); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, performActionName(v)); }, 0, kPerformActions - 1, 1},
     // Face buttons: by position (the bottom one is A, as on the Classic),
     // or by label (A / B and X / Y swapped, for the Nova's labels). Changes
     // at once, so the A held to change it may now be B: letting go still
@@ -1267,6 +1274,8 @@ struct Config
     int fill = -1;
     int buttons = -1; // face buttons: 0 by position, 1 by label
     int heatHarmony = -1;
+    int keys[3] = {-1, -1, -1};
+    int picks[6] = {0, 1, 0, 0, 1, 1};
     std::string project;
     int roles[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int scope = -1;
@@ -1409,6 +1418,11 @@ Config readConfigFrom(std::istream& in)
             l >> c.buttons;
         else if (k == "heatharmony")
             l >> c.heatHarmony;
+        else if (k == "performkeys")
+            l >> c.keys[0] >> c.keys[1] >> c.keys[2];
+        else if (k == "performpicks")
+            for (int& p : c.picks)
+                l >> p;
         else if (k == "project")
             c.project = restOf(l);
         else if (k == "moves")
@@ -1836,6 +1850,9 @@ void Ui::saveState()
         c << "perform " << fillAmount << "\n";
         c << "facelabels " << swapFace << "\n";
         c << "heatharmony " << (E().getHeatHarmony() ? 1 : 0) << "\n";
+        c << "performkeys " << performAct[0] << " " << performAct[1] << " " << performAct[2] << "\n";
+        c << "performpicks " << pickMode << " " << pickChord << " " << pickInversion << " " << pickSpeed << " "
+          << pickSpread << " " << pickTranspose << "\n";
         c << "project " << project << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's
@@ -1861,6 +1878,15 @@ void Ui::loadState()
         swapFace = cfg.buttons;
     if (cfg.heatHarmony == 0 || cfg.heatHarmony == 1)
         E().setHeatHarmony(cfg.heatHarmony != 0);
+    for (int k = 0; k < 3; k++)
+        if (cfg.keys[k] >= 0 && cfg.keys[k] < kPerformActions)
+            performAct[k] = cfg.keys[k];
+    pickMode = cfg.picks[0];
+    pickChord = cfg.picks[1];
+    pickInversion = cfg.picks[2] < -3 || cfg.picks[2] > 3 ? 0 : cfg.picks[2];
+    pickSpeed = cfg.picks[3];
+    pickSpread = cfg.picks[4];
+    pickTranspose = cfg.picks[5];
     project = cfg.project;
 
     loadDemoDefaults(E());
@@ -3884,24 +3910,26 @@ void Ui::release(Button b)
         performing[i] = false;
         const int k = performIndex(b);
         const bool tap = !adjusted[k] && now - performDown[k] < 300;
-        const char* const names[3] = {"Fill", "Freeze", "Heat"};
         const char* const keys[3] = {"X", "Y", "Z"};
-        const bool on = k == 0 ? E().getPulseBoost() > 0 : (k == 1 ? E().isFrozen() : heating);
+        const int act = performAct[k];
+        const char* const name = act == kActHeat && heatDir < 0 ? "Cool" : performActionName(act);
+        const bool on = actionActive(act);
         if (stuck[k])
         {
             if (tap)
             {
                 stuck[k] = false; // tapped again: let go
+                quickTap[k] = false;
                 performRelease(b);
-                say(std::string(names[k]) + " off");
+                say(std::string(name) + " off");
             }
         }
         else if (stickNext[k] && on)
         {
             stickNext[k] = false;
+            quickTap[k] = false;
             stuck[k] = true;
-            say(std::string(k == 2 && heatDir < 0 ? "Cool" : names[k]) + " stuck: the D-pad is free; tap " + keys[k] +
-                " to let go, hold it to change it");
+            say(std::string(name) + " stuck: the D-pad is free; tap " + keys[k] + " to let go, hold it to change it");
         }
         else
         {
@@ -3940,12 +3968,9 @@ void Ui::update(uint32_t ms)
 {
     now = ms;
     // Stuck, then ended some other way (a scene, Stop): not stuck any more.
-    if (stuck[0] && !held[static_cast<int>(Button::x)] && E().getPulseBoost() == 0)
-        stuck[0] = false;
-    if (stuck[1] && !E().isFrozen())
-        stuck[1] = false;
-    if (stuck[2] && !heating)
-        stuck[2] = false;
+    for (int k = 0; k < 3; k++)
+        if (stuck[k] && !held[static_cast<int>(performButton(k))] && !actionActive(performAct[k]))
+            stuck[k] = false;
     if (E().getChangeCount() != partsCount)
     {
         fixParts();
@@ -4566,7 +4591,7 @@ uint32_t heatMs() { return static_cast<uint32_t>(16 * 60000.0f / P().getTempo())
 
 int Ui::pulseBoostNow() const
 {
-    const int fill = held[static_cast<int>(Button::x)] || stuck[0] ? fillAmount : 0;
+    const int fill = actionOn(kActFill) ? fillAmount : 0;
     const int h = heating && heatDir > 0 ? static_cast<int>(heat * 6 + 0.5f) : 0;
     return fill > h ? fill : h;
 }
@@ -4623,7 +4648,9 @@ void Ui::heatTick(bool force)
 // scene or set has just replaced them).
 void Ui::heatStop(bool restore)
 {
-    stuck[2] = false;
+    for (int k = 0; k < 3; k++)
+        if (performAct[k] == kActHeat)
+            stuck[k] = false;
     if (!heating)
         return;
     heating = false;
@@ -4723,14 +4750,105 @@ bool Ui::perform(Button b) const
     return b == Button::x || b == Button::y || b == Button::z;
 }
 
+namespace
+{
+// What the assignable keys pick from, in the D-pad's order.
+const NoteMode kPerformModes[] = {NoteMode::arpUp,   NoteMode::arpUpDown, NoteMode::scaleUp, NoteMode::scaleUpDown,
+                                  NoteMode::scale3s, NoteMode::scale4s,   NoteMode::scale5s, NoteMode::arp4ths,
+                                  NoteMode::arp5ths, NoteMode::walk,      NoteMode::random,  NoteMode::walkBass};
+const ChordType kPerformChords[] = {ChordType::triad,   ChordType::seventh,  ChordType::ninth,     ChordType::eleventh,
+                                    ChordType::thirteenth, ChordType::sixNine, ChordType::shell,  ChordType::rootless,
+                                    ChordType::altered, ChordType::sus2,     ChordType::sus4,      ChordType::power,
+                                    ChordType::quartal, ChordType::dyad3,    ChordType::dyad4,     ChordType::dyad9,
+                                    ChordType::dyad11};
+const int8_t kPerformSpeeds[] = {Engine::kSpeedDouble, Engine::kSpeedHalf, Engine::kSpeedQuadruple, Engine::kSpeedTriplets};
+const char* const kPerformSpeedNames[] = {"Double time", "Half time", "Four times", "Triplets"};
+const int8_t kPerformTransposes[] = {5, 7, 12, -5, -7, -12};
+const char* const kPerformTransposeNames[] = {"+4th", "+5th", "+8va", "-4th", "-5th", "-8va"};
+template <typename T, size_t N> constexpr int countOf(const T (&)[N]) { return static_cast<int>(N); }
+int wrapPick(int v, int n) { return ((v % n) + n) % n; }
+} // namespace
+
+const char* performActionName(int a)
+{
+    static const char* const kNames[kPerformActions] = {"Fill",   "Freeze", "Heat",     "Modes",
+                                                        "Chords", "Double time", "Spread", "Transpose"};
+    return a >= 0 && a < kPerformActions ? kNames[a] : "?";
+}
+
+Button Ui::performButton(int k) { return k == 0 ? Button::x : (k == 1 ? Button::y : Button::z); }
+
+int Ui::actionOf(Button b) const
+{
+    const int k = performIndex(b);
+    return k < 0 ? -1 : performAct[k];
+}
+
+bool Ui::actionHeld(int a) const
+{
+    for (int k = 0; k < 3; k++)
+        if (performAct[k] == a && held[static_cast<int>(performButton(k))])
+            return true;
+    return false;
+}
+
+bool Ui::actionOn(int a) const
+{
+    for (int k = 0; k < 3; k++)
+        if (performAct[k] == a && (stuck[k] || held[static_cast<int>(performButton(k))]))
+            return true;
+    return false;
+}
+
+bool Ui::actionActive(int a) const
+{
+    switch (a)
+    {
+        case kActFill: return E().getPulseBoost() > 0;
+        case kActFreeze: return E().isFrozen();
+        case kActHeat: return heating;
+        case kActModes: return E().getModeOverride() >= 0;
+        case kActChords: return E().getChordOverride() >= 0;
+        case kActSpeed: return E().getSpeedOverride() != Engine::kSpeedOff;
+        case kActSpread: return E().getChordSpreadOverride() >= 0;
+        case kActTranspose: return E().getTransposeOverride() != 0;
+        default: return false;
+    }
+}
+
+// Every channel but the drums (Role) for the modes, chords, speed and
+// transposition.
+uint8_t Ui::performMask() const
+{
+    uint8_t m = 0;
+    for (int ch = 0; ch < kChannels; ch++)
+        if (roles[ch] != 4)
+            m = static_cast<uint8_t>(m | (1u << ch));
+    return m;
+}
+
+void Ui::setPerformAction(int k, int a)
+{
+    if (k < 0 || k > 2 || a < 0 || a >= kPerformActions || performAct[k] == a)
+        return;
+    if (stuck[k] || held[static_cast<int>(performButton(k))])
+    {
+        stuck[k] = false;
+        performRelease(performButton(k));
+    }
+    performAct[k] = a;
+    quickTap[k] = false;
+}
+
 void Ui::performPress(Button b)
 {
-    switch (b)
+    const uint8_t mask = performMask();
+    switch (actionOf(b))
     {
-        case Button::x:
+        case kActFill:
             E().setPulseBoost(static_cast<uint8_t>(fillAmount));
             break;
-        case Button::y:
+        case kActFreeze:
             if (!P().isPlaying())
             {
                 say("Freeze holds what's playing: press Start first");
@@ -4739,7 +4857,7 @@ void Ui::performPress(Button b)
             morph = 0;
             E().freeze(scratchEngine());
             break;
-        case Button::z:
+        case kActHeat:
             for (int ch = 0; ch < kChannels; ch++)
             {
                 const Expression x = E().getExpression(ch);
@@ -4750,6 +4868,25 @@ void Ui::performPress(Button b)
             heatFrom = now;
             heat = 0;
             break;
+        case kActModes:
+            E().setOverrideMasks(mask, mask, 0xFF);
+            E().setModeOverride(static_cast<int8_t>(kPerformModes[wrapPick(pickMode, countOf(kPerformModes))]));
+            break;
+        case kActChords:
+            E().setOverrideMasks(mask, mask, 0xFF);
+            E().setChordInversion(static_cast<int8_t>(pickInversion));
+            E().setChordOverride(static_cast<int8_t>(kPerformChords[wrapPick(pickChord, countOf(kPerformChords))]));
+            break;
+        case kActSpeed:
+            E().setSpeedOverride(kPerformSpeeds[wrapPick(pickSpeed, countOf(kPerformSpeeds))], mask);
+            break;
+        case kActSpread:
+            E().setOverrideMasks(mask, mask, 0xFF);
+            E().setChordSpreadOverride(static_cast<int8_t>(1 + wrapPick(pickSpread, kSpreadCount - 1)));
+            break;
+        case kActTranspose:
+            E().setTransposeOverride(kPerformTransposes[wrapPick(pickTranspose, countOf(kPerformTransposes))], mask);
+            break;
         default:
             break;
     }
@@ -4757,29 +4894,53 @@ void Ui::performPress(Button b)
 
 void Ui::performRelease(Button b)
 {
-    switch (b)
+    switch (actionOf(b))
     {
-        case Button::x:
+        case kActFill:
             E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
             dropRange();
             break;
-        case Button::y:
+        case kActFreeze:
             P().setOctaves(0);
             if (E().isFrozen())
                 E().unfreeze();
             morph = 0;
             break;
-        case Button::z:
+        case kActHeat:
             heatStop(true);
+            break;
+        case kActModes:
+            if (!actionOn(kActModes))
+                E().setModeOverride(-1);
+            break;
+        case kActChords:
+            if (!actionOn(kActChords))
+            {
+                E().setChordOverride(-1);
+                E().setChordInversion(0);
+            }
+            break;
+        case kActSpeed:
+            if (!actionOn(kActSpeed))
+                E().setSpeedOverride(Engine::kSpeedOff, performMask());
+            break;
+        case kActSpread:
+            if (!actionOn(kActSpread))
+                E().setChordSpreadOverride(-1);
+            break;
+        case kActTranspose:
+            if (!actionOn(kActTranspose))
+                E().setTransposeOverride(0, performMask());
             break;
         default:
             break;
     }
 }
 
-// While X, Y or Z is held the D-pad plays it: Fill's amount (left / right)
-// and range (up / down); Freeze's slide (left / right) and octaves on
-// top (up / down); Heat or Cool (up / down).
+// While X, Y or Z is held the D-pad plays what it's set to: Fill's amount
+// (left / right) and range (up / down); Freeze's slide (left / right) and
+// octaves on top (up / down); Heat or Cool (up / down); the mode, chord
+// (up / down: its inversion), speed, spread or interval (left / right).
 bool Ui::performDir(Button b, bool repeat)
 {
     const bool dir = b == Button::up || b == Button::down || b == Button::left || b == Button::right;
@@ -4787,75 +4948,175 @@ bool Ui::performDir(Button b, bool repeat)
         return false;
     const bool horizontal = b == Button::left || b == Button::right;
     const int d = b == Button::up || b == Button::right ? 1 : -1;
-    for (Button p : {Button::x, Button::y, Button::z})
-        if (held[static_cast<int>(p)])
-            adjusted[performIndex(p)] = true;
-    if (held[static_cast<int>(Button::y)] && E().isFrozen())
-    {
-        if (!horizontal && !repeat)
-            P().setOctaves(P().octaves() + d);
-        if (horizontal)
+    int a = -1;
+    for (int k = 0; k < 3; k++)
+        if (held[static_cast<int>(performButton(k))])
         {
-            morph = morph + d * 125;
-            if (morph < 0)
-                morph = 0;
-            E().setMorph(morph);
-            morph = E().getMorph(); // as far as the notes go
+            adjusted[k] = true;
+            if (a < 0)
+                a = performAct[k];
         }
-        return true;
-    }
-    if (held[static_cast<int>(Button::x)])
+    switch (a)
     {
-        // Left / right: how many pulses; up / down: the range (octaves).
-        if (horizontal)
+        case kActFreeze:
+            if (!E().isFrozen())
+                return false;
+            if (!horizontal && !repeat)
+                P().setOctaves(P().octaves() + d);
+            if (horizontal)
+            {
+                morph = morph + d * 125;
+                if (morph < 0)
+                    morph = 0;
+                E().setMorph(morph);
+                morph = E().getMorph(); // as far as the notes go
+            }
+            return true;
+        case kActFill:
+            // Left / right: how many pulses; up / down: the range (octaves).
+            if (horizontal)
+            {
+                fillAmount = fillAmount + d < 1 ? 1 : (fillAmount + d > 16 ? 16 : fillAmount + d);
+                E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
+            }
+            else if (!repeat)
+                liftRange(d);
+            return true;
+        case kActHeat:
         {
-            fillAmount = fillAmount + d < 1 ? 1 : (fillAmount + d > 16 ? 16 : fillAmount + d);
-            E().setPulseBoost(static_cast<uint8_t>(pulseBoostNow()));
+            if (!heating)
+                return false;
+            // Up: heat, down: cool; changing over starts it building again
+            // from where the channels were.
+            const int to = !horizontal && !repeat ? d : heatDir;
+            if (to != heatDir)
+            {
+                heatDir = to;
+                heatFrom = now;
+                heat = 0;
+                heatTick(true);
+            }
+            return true;
         }
-        else if (!repeat)
-            liftRange(d);
-        return true;
+        case kActModes:
+            if (horizontal && !repeat)
+            {
+                pickMode = wrapPick(pickMode + d, countOf(kPerformModes));
+                E().setModeOverride(static_cast<int8_t>(kPerformModes[pickMode]));
+            }
+            return true;
+        case kActChords:
+            if (repeat)
+                return true;
+            if (horizontal)
+            {
+                pickChord = wrapPick(pickChord + d, countOf(kPerformChords));
+                E().setChordOverride(static_cast<int8_t>(kPerformChords[pickChord]));
+            }
+            else
+            {
+                pickInversion = pickInversion + d < -3 ? -3 : (pickInversion + d > 3 ? 3 : pickInversion + d);
+                E().setChordInversion(static_cast<int8_t>(pickInversion));
+            }
+            return true;
+        case kActSpeed:
+            if (horizontal && !repeat)
+            {
+                pickSpeed = wrapPick(pickSpeed + d, countOf(kPerformSpeeds));
+                E().setSpeedOverride(kPerformSpeeds[pickSpeed], performMask());
+            }
+            return true;
+        case kActSpread:
+            if (horizontal && !repeat)
+            {
+                pickSpread = wrapPick(pickSpread + d, kSpreadCount - 1);
+                E().setChordSpreadOverride(static_cast<int8_t>(1 + pickSpread));
+            }
+            return true;
+        case kActTranspose:
+            if (horizontal && !repeat)
+            {
+                pickTranspose = wrapPick(pickTranspose + d, countOf(kPerformTransposes));
+                E().setTransposeOverride(kPerformTransposes[pickTranspose], performMask());
+            }
+            return true;
+        default:
+            return false;
     }
-    if (heating && held[static_cast<int>(Button::z)])
-    {
-        // Up: heat, down: cool; changing over starts it building again
-        // from where the channels were.
-        const int dir = !horizontal && !repeat ? d : heatDir;
-        if (dir != heatDir)
-        {
-            heatDir = dir;
-            heatFrom = now;
-            heat = 0;
-            heatTick(true);
-        }
-        return true;
-    }
-    return false;
 }
 
-// The header's pill while one's held: what's playing, in amber.
+// What an action is doing now, for the header ("" when it isn't).
+std::string Ui::performText(int a) const
+{
+    char m[48];
+    switch (a)
+    {
+        case kActFill:
+            return E().getPulseBoost() > 0 ? "FILL +" + std::to_string(E().getPulseBoost()) : "";
+        case kActFreeze:
+            if (!E().isFrozen())
+                return "";
+            snprintf(m, sizeof(m), morph ? "FREEZE > %d.%d" : "FREEZE", morph / 1000, morph % 1000 / 100);
+            return std::string(m) + (P().octaves() > 0 ? " +" + std::to_string(P().octaves()) + " OCT" : "");
+        case kActHeat:
+            return heating ? std::string(heatDir > 0 ? "HEAT " : "COOL ") +
+                                 std::to_string(static_cast<int>(heat * 100 + 0.5f)) + "%"
+                           : "";
+        case kActModes:
+            return E().getModeOverride() >= 0 ? std::string("ALL ") + noteModeName(static_cast<NoteMode>(E().getModeOverride())) : "";
+        case kActChords:
+            if (E().getChordOverride() < 0)
+                return "";
+            snprintf(m, sizeof(m), E().getChordInversion() ? "ALL %s INV %+d" : "ALL %s",
+                     chordTypeName(static_cast<ChordType>(E().getChordOverride())), E().getChordInversion());
+            return m;
+        case kActSpeed:
+            return E().getSpeedOverride() != Engine::kSpeedOff
+                       ? kPerformSpeedNames[wrapPick(pickSpeed, countOf(kPerformSpeeds))]
+                       : "";
+        case kActSpread:
+            return E().getChordSpreadOverride() >= 0
+                       ? std::string("SPREAD ") + chordSpreadName(static_cast<uint8_t>(E().getChordSpreadOverride()))
+                       : "";
+        case kActTranspose:
+            return E().getTransposeOverride() != 0
+                       ? std::string("TRANSPOSE ") + kPerformTransposeNames[wrapPick(pickTranspose, countOf(kPerformTransposes))]
+                       : "";
+        default:
+            return "";
+    }
+}
+
+bool Ui::performingAny() const
+{
+    for (int a = 0; a < kPerformActions; a++)
+        if (actionActive(a))
+            return true;
+    return rangeLift > 0;
+}
+
+// The header's pill while one's on: what's playing, in amber.
 void Ui::drawPerform(Canvas& c, int x, int y, int w, int h)
 {
     std::string text;
-    if ((held[static_cast<int>(Button::x)] || stuck[0]) && E().getPulseBoost() > 0)
-        text += "FILL +" + std::to_string(E().getPulseBoost()) + (stuck[0] ? " STUCK" : "");
-    if (rangeLift > 0)
-        text += (text.empty() ? "" : "  ") + std::string("RANGE +") + std::to_string(rangeLift);
-    if (E().isFrozen())
+    for (int a = 0; a < kPerformActions; a++)
     {
-        char m[24];
-        snprintf(m, sizeof(m), morph ? "FREEZE > %d.%d" : "FREEZE", morph / 1000, morph % 1000 / 100);
-        text += (text.empty() ? "" : "  ") + std::string(m);
-        if (P().octaves() > 0)
-            text += " +" + std::to_string(P().octaves()) + " OCT";
-        if (stuck[1])
-            text += " STUCK";
+        std::string t = performText(a);
+        if (t.empty())
+            continue;
+        if (a == kActFill && rangeLift > 0)
+            t += "  RANGE +" + std::to_string(rangeLift);
+        for (int k = 0; k < 3; k++)
+            if (stuck[k] && performAct[k] == a)
+                t += " STUCK";
+        text += (text.empty() ? "" : "  ") + t;
     }
-    if (heating)
-        text += (text.empty() ? "" : "  ") + std::string(heatDir > 0 ? "HEAT " : "COOL ") +
-                std::to_string(static_cast<int>(heat * 100 + 0.5f)) + "%" + (stuck[2] ? " STUCK" : "");
+    if (rangeLift > 0 && performText(kActFill).empty())
+        text += (text.empty() ? "" : "  ") + std::string("RANGE +") + std::to_string(rangeLift);
+    for (char& ch : text)
+        ch = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
     c.rect(x, y, w, h, kPulse, 12, 52);
-    char buf[64];
+    char buf[96];
     snprintf(buf, sizeof(buf), "%s", text.c_str());
     fit(c, buf, w - 20, 18, Weight::bold);
     label(c, x + w / 2, y + h / 2, buf, kPulse, 18, Weight::bold, Align::center);
@@ -5098,7 +5359,7 @@ void Ui::drawHeader(Canvas& c)
         c.rect(868, by, 200, bs, kAccent, 12, 46);
         label(c, 968, cy, "^IV  >V  vbVII  <vi", kAccent, 15, Weight::bold, Align::center);
     }
-    else if (E().getPulseBoost() > 0 || E().isFrozen() || heating || rangeLift > 0)
+    else if (performingAny())
         drawPerform(c, 868, by, 200, bs);
     else if (playing && anythingPending())
     {
@@ -6120,7 +6381,18 @@ void Ui::drawHelp(Canvas& c)
         int count;
         Line lines[10];
     };
-    static const Group groups[4] = {
+    // X, Y and Z: what they're set to (Settings).
+    static std::string keyHelp[3];
+    {
+        static const char* const kAbout[kPerformActions] = {
+            "fill: l / r pulses, up / down range", "freeze: l / r slide, up / down octaves",
+            "heat; down: cool, up: heat",          "all one mode: l / r picks",
+            "all chords: l / r picks, up / dn inverts", "speed: l / r double, half, x4, triplets",
+            "spread: l / r open .. drop 2+4",      "transpose: l / r picks the interval"};
+        for (int k = 0; k < 3; k++)
+            keyHelp[k] = kAbout[performAct[k]];
+    }
+    const Group groups[4] = {
         {"Play",
          7,
          {{"Start", "play / stop"},
@@ -6145,9 +6417,9 @@ void Ui::drawHelp(Canvas& c)
          {{"B + up / down", "more / fewer pulses"},
           {"B + left / right", "rotate the rhythm"},
           {"C (R3) + pad", "key: ^IV  >V  vbVII  <vi"},
-          {"X", "fill: l / r pulses, up / down range"},
-          {"Y", "freeze: l / r slide, up / down octaves"},
-          {"Z  (R stick)", "heat; down: cool, up: heat"},
+          {"X", keyHelp[0].c_str()},
+          {"Y", keyHelp[1].c_str()},
+          {"Z  (R stick)", keyHelp[2].c_str()},
           {"L2 (hold)", "stack: changes land together"},
           {"X / Y / Z twice", "stays on, pad free; tap: off"}}},
         {"Notes, roles, scenes",
@@ -6234,13 +6506,23 @@ void Ui::drawFooter(Canvas& c)
     }
     // A performance button held: what the D-pad does with it.
     const char* playing = nullptr;
-    if (held[static_cast<int>(Button::y)] && E().isFrozen())
+    if (actionHeld(kActFreeze) && E().isFrozen())
         playing = "Freeze: left / right slides toward the next notes, up / down adds octaves on top";
-    else if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
+    else if (actionHeld(kActFill) && E().getPulseBoost() > 0)
         playing = "Fill: left / right more or fewer pulses, up / down the range (higher octaves)";
-    else if (heating && held[static_cast<int>(Button::z)])
+    else if (heating && actionHeld(kActHeat))
         playing = heatDir > 0 ? "Heat builds: louder, shorter, wider, busier. Down: cool instead"
                               : "Cool builds: softer, longer, narrower, sparser. Up: heat instead";
+    else if (actionHeld(kActModes))
+        playing = "Modes: every channel but the drums in one mode; left / right picks it";
+    else if (actionHeld(kActChords))
+        playing = "Chords: every single note a chord; left / right picks it, up / down inverts";
+    else if (actionHeld(kActSpeed))
+        playing = "Speed: everything but the drums faster or slower; left / right: double, half, x4, triplets";
+    else if (actionHeld(kActSpread))
+        playing = "Spread: every chord opened up; left / right: open, wide, widest, drop 2, drop 2+4";
+    else if (actionHeld(kActTranspose))
+        playing = "Transpose: everything but the drums up or down; left / right picks the interval";
     if (playing)
     {
         label(c, kMargin + 8, cy, playing, kPulse, 22);

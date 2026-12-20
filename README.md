@@ -204,7 +204,29 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Select + Start | Tab + Return | quit (saves) |
 | Select (tap) | Tab | **help**: every shortcut on one screen (any button closes it) |
 
-**Sticking Fill, Freeze and Heat:** tap X, Y or Z twice quickly and it
+**Assignable X, Y and Z** (Settings, right column: X button, Y button, Z
+button; the right stick is Z on the Nova): each plays, while held, one of
+Fill, Freeze, Heat (the defaults) or:
+- **Modes**: every channel but the drums (Role) in one mode, each starting
+  from the note nearest its last; left / right picks it (Arp up, Arp
+  up-down, Scale up, Scale up-down, Scale in 3s / 4s / 5s, Arp 4ths / 5ths,
+  Walk, Random, Walking bass). Channels keeping their own key play on.
+- **Chords**: every single note a chord; left / right picks it (Triad, 7th,
+  9th, 11th, 13th, 6/9, Shell, Rootless, Altered, Sus2, Sus4, Power,
+  Quartal, the dyads), up / down inverts it.
+- **Double time**: everything but the drums faster or slower; left / right:
+  Double time, Half time, Four times, Triplets. Let go and they're back in
+  step with the bar, as if they'd never changed.
+- **Spread**: every chord opened up; left / right: Open, Wide, Widest,
+  Drop 2, Drop 2+4.
+- **Transpose**: everything but the drums up or down; left / right: +4th,
+  +5th, +8va, -4th, -5th, -8va.
+
+Each remembers what it last picked, so a press goes straight back to it,
+and the header shows what's playing (ALL ARP UP, ALL 7TH...). The help
+screen shows what each key is set to.
+
+**Sticking them:** tap X, Y or Z twice quickly and it
 stays on as it is (the header says STUCK), so you can let go and use the
 D-pad for anything else: Heat keeps building, Fill keeps its pulses and
 range, Freeze holds. Hold the button again to change it with the D-pad as
