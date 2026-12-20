@@ -57,6 +57,12 @@ bool recallScene(int scene); // false if it's empty
 // all of them back.
 bool recallSceneFor(int scene, uint8_t channels);
 bool hasScene(int scene);
+// Leaving a scene: each of its channels' modulators and lanes (the Shift
+// pitch lane and the engine's) as they are now, into it and the loaded
+// slot's files. Only the channels it was launched for. The rest of it
+// (notes, rhythm, sounds) stays as saved. False if no scene is playing.
+bool keepIntoScene();
+uint8_t sceneChannels(); // the channels the playing scene was launched for
 // A scene's sounds and mix (the screen's text, kept beside the scenes in
 // a .pscn file; the Tracker ignores it): set before saveScene() or
 // setScene(), which write it. Empty for a scene saved without it.

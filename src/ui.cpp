@@ -13,6 +13,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <stdio.h>
 #include <string.h>
@@ -1744,6 +1745,7 @@ void Ui::refreshMidi()
 void Ui::shutdown()
 {
     heatStop(true); // the set is saved as it was, not hot
+    keepScene();
     saveState();
 }
 
@@ -1896,6 +1898,7 @@ void Ui::loadSlot(int slot)
 {
     if (stackRefuses())
         return;
+    keepScene(); // the scene playing is this set's: kept before the next
     if (!library::loadSlot(slot))
         return;
     if (library::activeScene() == library::kElsewhere)
@@ -2043,6 +2046,100 @@ void Ui::newProject()
         "; what was here is in sets/Previous");
 }
 
+namespace
+{
+// The first word of a line, and for a synth line its part and its preset's
+// name (after the values).
+bool synthLine(const std::string& line, int& part, std::string& name)
+{
+    std::istringstream l(line);
+    std::string k;
+    int count = 0;
+    if (!(l >> k) || k != "synth" || !(l >> part >> count))
+        return false;
+    for (int i = 0; i < count; i++)
+    {
+        int v;
+        l >> v;
+    }
+    std::getline(l, name);
+    return static_cast<bool>(l) || !name.empty();
+}
+} // namespace
+
+// A scene's sound text with what's kept as it is now: the synth settings of
+// the channels in `channels` whose part still plays the scene's preset, and
+// (the whole scene) the master modulators. Sounds, sample choices and the
+// mix stay as the scene saved them.
+std::string keptSound(const std::string& scene, const std::string& live, uint8_t channels)
+{
+    std::map<int, std::string> liveSynth;
+    std::vector<std::string> liveMaster;
+    {
+        std::istringstream in(live);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            int part;
+            std::string name;
+            if (synthLine(line, part, name))
+                liveSynth[part] = line;
+            else if (line.rfind("master ", 0) == 0)
+                liveMaster.push_back(line);
+        }
+    }
+    const bool all = channels == 0xFF;
+    std::ostringstream out;
+    std::istringstream in(scene);
+    std::string line;
+    bool hadMaster = false;
+    while (std::getline(in, line))
+    {
+        int part;
+        std::string name;
+        if (synthLine(line, part, name))
+        {
+            const auto it = liveSynth.find(part);
+            int livePart;
+            std::string liveName;
+            if (part < kChannels && (channels >> part & 1) && it != liveSynth.end() &&
+                synthLine(it->second, livePart, liveName) && liveName == name)
+                line = it->second;
+        }
+        else if (line.rfind("master ", 0) == 0 && all)
+        {
+            if (hadMaster)
+                continue;
+            hadMaster = true;
+            for (const std::string& m : liveMaster)
+                out << m << "\n";
+            continue;
+        }
+        out << line << "\n";
+    }
+    if (all && !hadMaster)
+        for (const std::string& m : liveMaster)
+            out << m << "\n";
+    return out.str();
+}
+
+void Ui::keepScene()
+{
+    const int s = library::activeScene();
+    if (s < 0 || !library::hasScene(s))
+        return;
+    // A launch still on its way: what's playing isn't the scene's yet.
+    if (!landings.empty())
+        return;
+    for (int ch = 0; ch < kChannels; ch++)
+        if (E().hasStagedChange(ch))
+            return;
+    const std::string text = library::scenePocket(s);
+    if (!text.empty())
+        library::setScenePocket(s, keptSound(text, soundText(), library::sceneChannels()));
+    library::keepIntoScene();
+}
+
 void Ui::scene(int s, bool save)
 {
     if (!save && stackRefuses())
@@ -2064,6 +2161,8 @@ void Ui::scene(int s, bool save)
     }
     else if (sceneScope != 0 && scopeMask() == 0)
         say(std::string("No channel is ") + kScopeNames[sceneScope] + ": give channels a Role (Settings)");
+    else if (keepScene(), !library::hasScene(s))
+        say(std::string("Scene ") + letter + " is empty: A + B on it saves what's playing");
     else if (const bool wasHome = library::activeScene() == -1; library::recallSceneFor(s, scopeMask()))
     {
         if (wasHome)
@@ -3683,7 +3782,7 @@ void Ui::home(bool keep)
         const int slot = library::currentSlot();
         say(std::string("What's playing is home now") + (slot ? " (saved into set " + std::to_string(slot) + ")" : ""));
     }
-    else if (library::returnHome())
+    else if (keepScene(), library::returnHome())
     {
         // Home's sounds: as they were when a scene took over, else the set's.
         std::string text = homeSound;

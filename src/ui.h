@@ -323,6 +323,9 @@ class Ui
     void applyPendingPocket();
     void savePocketIfMissing(bool always);
     void scene(int s, bool save);
+    // Leaving the scene playing: its modulators, lanes and synth settings as
+    // they are now, kept into it (library::keepIntoScene; keptSound).
+    void keepScene();
     void home(bool keep);
     void startRecording();
     // The Pocket's sounds and mix with the music: scenes keep theirs, and

@@ -74,6 +74,7 @@ void writePockets(const std::string& scn)
 uint8_t homeImage[kSetFileSize];
 uint16_t homeLength = 0;
 int playing = -1; // -1 home, a scene, or kElsewhere
+uint8_t playingMask = 0xFF; // the channels the scene playing was launched for
 
 // Scenes file (the Tracker's, version 1):
 //   'E' 'U' 'S' 'N', version (1), scene count (4), 2 reserved
@@ -455,6 +456,7 @@ bool recallScene(int s)
     if (!loadImage(sceneImage[s], sceneLength[s]))
         return false;
     playing = s;
+    playingMask = 0xFF;
     return true;
 }
 
@@ -494,6 +496,70 @@ bool recallSceneFor(int s, uint8_t mask)
     E().commitAll();
     E().setImmediate(true);
     playing = s;
+    playingMask = mask;
+    return true;
+}
+
+namespace
+{
+// A scene image from an older set format, as this version's (the records
+// spaced out, the fields they don't have 0: off, as loading gives them).
+bool upgradeImage(uint8_t* img, uint16_t& len)
+{
+    if (len < kSetHeaderSize)
+        return false;
+    const uint8_t v = img[4];
+    if (v == kSetVersion && len == kSetFileSize)
+        return true;
+    size_t record = 0, prog = 0;
+    if (v == 13 && len == kSetV13FileSize)
+        record = kSetV13ChannelSize, prog = kSetV13ProgOffset;
+    else if (v == 12 && len == kSetV12FileSize)
+        record = kSetV12ChannelSize, prog = kSetV12ProgOffset;
+    else if (v == 11 && len == kSetV11FileSize)
+        record = kSetV12ChannelSize;
+    else
+        return false;
+    std::vector<uint8_t> out(kSetFileSize, 0);
+    memcpy(out.data(), img, kSetHeaderSize);
+    out[4] = kSetVersion;
+    for (int ch = 0; ch < kChannels; ch++)
+        memcpy(out.data() + kSetHeaderSize + ch * kSetChannelSize, img + kSetHeaderSize + ch * record, record);
+    if (prog)
+        memcpy(out.data() + kSetProgOffset, img + prog, kSetProgSize);
+    memcpy(img, out.data(), kSetFileSize);
+    len = static_cast<uint16_t>(kSetFileSize);
+    return true;
+}
+} // namespace
+
+uint8_t sceneChannels() { return playingMask; }
+
+bool keepIntoScene()
+{
+    const int s = playing;
+    if (s < 0 || s >= kScenes || sceneLength[s] == 0 || !upgradeImage(sceneImage[s], sceneLength[s]))
+        return false;
+    uint8_t live[kSetFileSize];
+    if (serializeSet(E(), 0, live, sizeof(live)) != kSetFileSize)
+        return false;
+    // In each record: the modulators and the Shift lane (48-139), the mode,
+    // division, order and chord lanes (152-291), and the sample, pulses,
+    // grace and transpose lanes (300-439).
+    static const size_t kRanges[][2] = {{48, kSetTextNameOffset}, {kSetLanesOffset, kSetForceOffset},
+                                        {kSetSampleLaneOffset, kSetJazzOffset}};
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        if (!((playingMask >> ch) & 1))
+            continue;
+        const size_t at = kSetHeaderSize + ch * kSetChannelSize;
+        for (const auto& r : kRanges)
+            memcpy(sceneImage[s] + at + r[0], live + at + r[0], r[1] - r[0]);
+    }
+    const uint32_t crc = crc32(sceneImage[s], kSetFileSize - 4);
+    for (int i = 0; i < 4; i++)
+        sceneImage[s][kSetFileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+    saveIntoSlot();
     return true;
 }
 

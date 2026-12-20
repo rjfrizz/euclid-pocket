@@ -476,6 +476,16 @@ project starts with set 1 loaded (empty), so scenes saved before you load
 anything are set 1's, and loading set 1 later brings them back rather than
 losing them; the same at start-up when no set is loaded and set 1 is empty.
 
+Some edits are **kept in a scene automatically**: leaving it (launching
+another scene or Home, loading a set, closing the app) writes into it, and
+the loaded set's files, each of its channels' **modulators** (A-D), its
+**lanes** (Pitch, Mode... Transpose), its **synth settings** (where the
+channel still plays the scene's sound) and the **master modulators**
+(M1-M4). Everything else (notes, rhythms, the key, which sound, the mix,
+the effects) stays as you saved it with A + B, so a scene keeps its own
+sounds and a live tweak to them doesn't stick. A scene launched for one role
+keeps only those channels' edits.
+
 Loading a slot shows its scenes and home but doesn't play them: what's
 playing (set 1's scene A, say) plays on until you launch one of the new
 set's scenes or its Home, and its sounds and mix come with that. An empty
