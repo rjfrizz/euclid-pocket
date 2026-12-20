@@ -204,6 +204,13 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Select + Start | Tab + Return | quit (saves) |
 | Select (tap) | Tab | **help**: every shortcut on one screen (any button closes it) |
 
+**Sticking Fill, Freeze and Heat:** tap X, Y or Z twice quickly and it
+stays on as it is (the header says STUCK), so you can let go and use the
+D-pad for anything else: Heat keeps building, Fill keeps its pulses and
+range, Freeze holds. Hold the button again to change it with the D-pad as
+usual (it stays stuck when you let go); tap it once to turn it off.
+Launching a scene or stopping ends it as before.
+
 **Stack** (hold L2): make several changes and they wait, then land on the
 same beat when you let go of L2 (at the next launch point): start a
 progression (C, or a key change with C + the D-pad), put the melody into

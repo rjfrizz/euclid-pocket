@@ -381,6 +381,15 @@ class Ui
     void shapeNotes(Button b);
     void forgetShapes();
     bool performing[static_cast<int>(Button::count)] = {}; // Fill, Freeze, Heat started by this press
+    // Fill, Freeze and Heat (X, Y, Z) tapped twice quickly stick: they stay
+    // on as they are, the D-pad free for everything else, until tapped again
+    // (held again, the D-pad plays them as ever, and they stay stuck).
+    bool stuck[3] = {};
+    bool stickNext[3] = {};   // this press is the second tap: stick on release
+    bool quickTap[3] = {};    // the last release was a quick tap
+    bool adjusted[3] = {};    // the D-pad played it during this press
+    uint32_t performDown[3] = {}, performUp[3] = {};
+    static int performIndex(Button b) { return b == Button::x ? 0 : (b == Button::y ? 1 : (b == Button::z ? 2 : -1)); }
     void setsAction(bool save);
     void drawSets(Canvas& c);
 

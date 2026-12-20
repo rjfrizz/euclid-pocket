@@ -3882,7 +3882,34 @@ void Ui::release(Button b)
     if (performing[i])
     {
         performing[i] = false;
-        performRelease(b);
+        const int k = performIndex(b);
+        const bool tap = !adjusted[k] && now - performDown[k] < 300;
+        const char* const names[3] = {"Fill", "Freeze", "Heat"};
+        const char* const keys[3] = {"X", "Y", "Z"};
+        const bool on = k == 0 ? E().getPulseBoost() > 0 : (k == 1 ? E().isFrozen() : heating);
+        if (stuck[k])
+        {
+            if (tap)
+            {
+                stuck[k] = false; // tapped again: let go
+                performRelease(b);
+                say(std::string(names[k]) + " off");
+            }
+        }
+        else if (stickNext[k] && on)
+        {
+            stickNext[k] = false;
+            stuck[k] = true;
+            say(std::string(k == 2 && heatDir < 0 ? "Cool" : names[k]) + " stuck: the D-pad is free; tap " + keys[k] +
+                " to let go, hold it to change it");
+        }
+        else
+        {
+            stickNext[k] = false;
+            performRelease(b);
+            quickTap[k] = tap;
+            performUp[k] = now;
+        }
     }
     if (b == Button::b && bArmed)
     {
@@ -3912,6 +3939,13 @@ void Ui::release(Button b)
 void Ui::update(uint32_t ms)
 {
     now = ms;
+    // Stuck, then ended some other way (a scene, Stop): not stuck any more.
+    if (stuck[0] && !held[static_cast<int>(Button::x)] && E().getPulseBoost() == 0)
+        stuck[0] = false;
+    if (stuck[1] && !E().isFrozen())
+        stuck[1] = false;
+    if (stuck[2] && !heating)
+        stuck[2] = false;
     if (E().getChangeCount() != partsCount)
     {
         fixParts();
@@ -4343,7 +4377,13 @@ void Ui::act(Button b, bool repeat)
     }
     if (!repeat && perform(b))
     {
+        const int k = performIndex(b);
         performing[static_cast<int>(b)] = true;
+        performDown[k] = now;
+        adjusted[k] = false;
+        if (stuck[k])
+            return; // already on: held again, the D-pad plays it
+        stickNext[k] = quickTap[k] && now - performUp[k] < 350;
         performPress(b);
         return;
     }
@@ -4526,7 +4566,7 @@ uint32_t heatMs() { return static_cast<uint32_t>(16 * 60000.0f / P().getTempo())
 
 int Ui::pulseBoostNow() const
 {
-    const int fill = held[static_cast<int>(Button::x)] ? fillAmount : 0;
+    const int fill = held[static_cast<int>(Button::x)] || stuck[0] ? fillAmount : 0;
     const int h = heating && heatDir > 0 ? static_cast<int>(heat * 6 + 0.5f) : 0;
     return fill > h ? fill : h;
 }
@@ -4583,6 +4623,7 @@ void Ui::heatTick(bool force)
 // scene or set has just replaced them).
 void Ui::heatStop(bool restore)
 {
+    stuck[2] = false;
     if (!heating)
         return;
     heating = false;
@@ -4746,6 +4787,9 @@ bool Ui::performDir(Button b, bool repeat)
         return false;
     const bool horizontal = b == Button::left || b == Button::right;
     const int d = b == Button::up || b == Button::right ? 1 : -1;
+    for (Button p : {Button::x, Button::y, Button::z})
+        if (held[static_cast<int>(p)])
+            adjusted[performIndex(p)] = true;
     if (held[static_cast<int>(Button::y)] && E().isFrozen())
     {
         if (!horizontal && !repeat)
@@ -4772,7 +4816,7 @@ bool Ui::performDir(Button b, bool repeat)
             liftRange(d);
         return true;
     }
-    if (heating)
+    if (heating && held[static_cast<int>(Button::z)])
     {
         // Up: heat, down: cool; changing over starts it building again
         // from where the channels were.
@@ -4793,8 +4837,8 @@ bool Ui::performDir(Button b, bool repeat)
 void Ui::drawPerform(Canvas& c, int x, int y, int w, int h)
 {
     std::string text;
-    if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
-        text += "FILL +" + std::to_string(E().getPulseBoost());
+    if ((held[static_cast<int>(Button::x)] || stuck[0]) && E().getPulseBoost() > 0)
+        text += "FILL +" + std::to_string(E().getPulseBoost()) + (stuck[0] ? " STUCK" : "");
     if (rangeLift > 0)
         text += (text.empty() ? "" : "  ") + std::string("RANGE +") + std::to_string(rangeLift);
     if (E().isFrozen())
@@ -4804,10 +4848,12 @@ void Ui::drawPerform(Canvas& c, int x, int y, int w, int h)
         text += (text.empty() ? "" : "  ") + std::string(m);
         if (P().octaves() > 0)
             text += " +" + std::to_string(P().octaves()) + " OCT";
+        if (stuck[1])
+            text += " STUCK";
     }
     if (heating)
         text += (text.empty() ? "" : "  ") + std::string(heatDir > 0 ? "HEAT " : "COOL ") +
-                std::to_string(static_cast<int>(heat * 100 + 0.5f)) + "%";
+                std::to_string(static_cast<int>(heat * 100 + 0.5f)) + "%" + (stuck[2] ? " STUCK" : "");
     c.rect(x, y, w, h, kPulse, 12, 52);
     char buf[64];
     snprintf(buf, sizeof(buf), "%s", text.c_str());
@@ -6103,7 +6149,7 @@ void Ui::drawHelp(Canvas& c)
           {"Y", "freeze: l / r slide, up / down octaves"},
           {"Z  (R stick)", "heat; down: cool, up: heat"},
           {"L2 (hold)", "stack: changes land together"},
-          {"", "Changes land at the launch point"}}},
+          {"X / Y / Z twice", "stays on, pad free; tap: off"}}},
         {"Notes, roles, scenes",
          7,
          {{"Select + pad", "notes ^ up 8ve, v down, > 5th, < 4th"},
@@ -6192,7 +6238,7 @@ void Ui::drawFooter(Canvas& c)
         playing = "Freeze: left / right slides toward the next notes, up / down adds octaves on top";
     else if (held[static_cast<int>(Button::x)] && E().getPulseBoost() > 0)
         playing = "Fill: left / right more or fewer pulses, up / down the range (higher octaves)";
-    else if (heating)
+    else if (heating && held[static_cast<int>(Button::z)])
         playing = heatDir > 0 ? "Heat builds: louder, shorter, wider, busier. Down: cool instead"
                               : "Cool builds: softer, longer, narrower, sparser. Up: heat instead";
     if (playing)
