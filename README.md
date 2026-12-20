@@ -293,9 +293,26 @@ playing starts at the launch point).
 **Mods** shows the channel's four modulators (A-D) side by side, each with
 a graph of its last two seconds and only the settings that apply: Rate and
 Phase for the smooth shapes, the rhythm for the Euclidean ones, Target for
-Mod amount / Mod rate, CC, Delay and Fade for MIDI CC and Fine pitch. With a
-CC moves the part's strip on the Mixer page (see Mixer and effects), and
-other CCs reach the SoundFont (expression 11, sustain 64).
+Mod amount / Mod rate, CC, Delay and Fade for MIDI CC and Fine pitch.
+
+**Dest** also lists the channel's own sound, after the engine's
+destinations: its strip (Volume, Pan, Strip cutoff, Strip reso, Reverb,
+Delay and Clouds sends), then every setting of its synth patch on the Synth
+page, for the engine it's on (a Plaits channel offers Model, Harmonics,
+Timbre, Morph...; Rings its Structure, Brightness, Damping...). The
+modulator moves the setting around where it's set, each audio block, on a
+Part or Mono channel alike (Amount 100%: the setting's whole range), and
+the setting itself stays as it was saved. Each is a MIDI CC underneath, so
+the Tracker sends the same to a MIDI device; other CCs reach the SoundFont
+(expression 11, sustain 64).
+
+Right past D are the **master modulators**, M1-M4, for the effects: Dest
+is one of the reverb's, the delay's or Clouds' settings (size, damp, level,
+feedback; Clouds' position, size, pitch, density, texture, feedback,
+spread, reverb, level), with a smooth shape (sine, triangle, square, saws,
+random steps, smooth random, drift), Amount, Rate and Phase. Synced rates
+run with the music from Play; free ones (Hz) run all the time. They're saved
+with the sounds and mix, so scenes keep them too.
 
 **Lanes** starts with the channel's **Notes**: the list SEQ mode plays, one
 entry a pulse (Notes: how many, up to 16; Order; Mode). A + left / right

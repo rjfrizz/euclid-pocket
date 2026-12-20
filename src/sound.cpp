@@ -374,6 +374,157 @@ void Sound::pitchBend(int part, int value)
     partBend[part] = powf(2.0f, (value / 8192.0f) * 2.0f / 12.0f);
 }
 
+namespace
+{
+// The CCs a modulator reaches a target by: the strip's own (as a GM module
+// has them, and Clouds' send on 92), then the synth's settings on CCs
+// nothing else uses.
+const int kMixCcs[Sound::kMixTargets] = {7, 10, 74, 71, 91, 93, 92};
+const int kSynthCcs[] = {12,  13,  14,  15,  16,  17,  18,  19,  20,  21,  22,  23,  24,  25,  26,  27,  28,
+                         29,  30,  31,  33,  34,  35,  36,  37,  39,  40,  41,  42,  43,  44,  45,  46,  47,
+                         48,  49,  50,  51,  52,  53,  54,  55,  56,  57,  58,  59,  60,  61,  62,  63,  75,
+                         76,  77,  78,  79,  80,  81,  82,  83,  84,  85,  86,  87,  88,  89,  90,  102, 103,
+                         104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119};
+static_assert(sizeof(kSynthCcs) / sizeof(kSynthCcs[0]) >= synth::kParamCount, "a CC for each synth setting");
+} // namespace
+
+int Sound::targetOfCc(int cc)
+{
+    for (int t = 0; t < kMixTargets; t++)
+        if (kMixCcs[t] == cc)
+            return t;
+    for (int k = 0; k < synth::kParamCount; k++)
+        if (kSynthCcs[k] == cc)
+            return k == synth::kEngine ? -1 : kMixTargets + k;
+    return -1;
+}
+
+int Sound::ccOfTarget(int t)
+{
+    if (t >= 0 && t < kMixTargets)
+        return kMixCcs[t];
+    if (t >= kMixTargets && t < kModTargets)
+        return kSynthCcs[t - kMixTargets];
+    return 1;
+}
+
+void Sound::clearModOffsets()
+{
+    for (int s = 0; s < kStrips; s++)
+        if (modAny[s])
+        {
+            for (float& o : modOff[s])
+                o = 0;
+            modAny[s] = false;
+        }
+}
+
+void Sound::addModOffset(int strip, int target, float offset)
+{
+    if (strip < 0 || strip >= kStrips || target < 0 || target >= kModTargets)
+        return;
+    modOff[strip][target] += offset;
+    modAny[strip] = true;
+}
+
+namespace
+{
+// The effects the master modulators reach: the continuous ones.
+struct FxTarget
+{
+    const char* name;
+    int Sound::Fx::*m;
+    int lo, hi;
+};
+const FxTarget kFxTargetList[Sound::kFxTargets] = {
+    {"Reverb size", &Sound::Fx::reverbSize, 0, 127},       {"Reverb damp", &Sound::Fx::reverbDamp, 0, 127},
+    {"Reverb level", &Sound::Fx::reverbLevel, 0, 127},     {"Delay feedback", &Sound::Fx::delayFeedback, 0, 127},
+    {"Delay level", &Sound::Fx::delayLevel, 0, 127},       {"Clouds position", &Sound::Fx::cloudsPosition, 0, 127},
+    {"Clouds size", &Sound::Fx::cloudsSize, 0, 127},       {"Clouds pitch", &Sound::Fx::cloudsPitch, -24, 24},
+    {"Clouds density", &Sound::Fx::cloudsDensity, 0, 127}, {"Clouds texture", &Sound::Fx::cloudsTexture, 0, 127},
+    {"Clouds feedback", &Sound::Fx::cloudsFeedback, 0, 127}, {"Clouds spread", &Sound::Fx::cloudsSpread, 0, 127},
+    {"Clouds reverb", &Sound::Fx::cloudsReverb, 0, 127},   {"Clouds level", &Sound::Fx::cloudsLevel, 0, 127},
+};
+
+// A repeatable random -1..1 for (modulator, cycle).
+float hashed(int i, int64_t n)
+{
+    uint64_t x = static_cast<uint64_t>(n) * 0x9E3779B97F4A7C15ull + static_cast<uint64_t>(i + 1) * 0xBF58476D1CE4E5B9ull;
+    x ^= x >> 31;
+    x *= 0x94D049BB133111EBull;
+    x ^= x >> 29;
+    return static_cast<float>(x >> 40) / static_cast<float>(1ull << 23) - 1.0f;
+}
+} // namespace
+
+const char* Sound::fxTargetName(int t) { return t >= 1 && t <= kFxTargets ? kFxTargetList[t - 1].name : "Off"; }
+
+// A master modulator's shape at `cycles` (its phase in whole cycles).
+float Sound::masterShape(int i, double cycles)
+{
+    const euclid::Mod& m = masters[i];
+    const int64_t n = static_cast<int64_t>(floor(cycles));
+    const float f = static_cast<float>(cycles - floor(cycles));
+    using S = euclid::ModShape;
+    switch (m.shape)
+    {
+        case S::triangle: return f < 0.5f ? 4 * f - 1 : 3 - 4 * f;
+        case S::sawUp: return 2 * f - 1;
+        case S::sawDown: return 1 - 2 * f;
+        case S::square: return f < 0.5f ? 1.0f : -1.0f;
+        case S::randomSteps: return hashed(i, n);
+        case S::smoothRandom:
+        {
+            const float a = hashed(i, n), b = hashed(i, n + 1), e = f * f * (3 - 2 * f);
+            return a + (b - a) * e;
+        }
+        case S::drift:
+        {
+            // Each cycle a small random step from the last, glided to.
+            while (masterCycle[i] < n)
+            {
+                masterCycle[i]++;
+                float l = masterLevel[i] + 0.35f * hashed(i, masterCycle[i]);
+                masterLevel[i] = l > 1 ? 2 - l : (l < -1 ? -2 - l : l);
+            }
+            if (masterCycle[i] > n)
+                masterCycle[i] = n;
+            const float next = masterLevel[i] + 0.35f * hashed(i, n + 1);
+            const float to = next > 1 ? 2 - next : (next < -1 ? -2 - next : next);
+            const float e = f * f * (3 - 2 * f);
+            return masterLevel[i] + (to - masterLevel[i]) * e;
+        }
+        default: return sinf(6.2831853f * f); // sine, and the Euclidean shapes (not offered)
+    }
+}
+
+// The effects as the master modulators move them this block.
+void Sound::masterFx(Fx& f, int frames)
+{
+    freeSamples += static_cast<uint64_t>(frames);
+    for (int i = 0; i < kMasterMods; i++)
+    {
+        const euclid::Mod& m = masters[i];
+        if (m.dest == euclid::ModDest::off || m.cc < 1 || m.cc > kFxTargets)
+        {
+            masterNow[i] = 0;
+            continue;
+        }
+        double cycles;
+        if (euclid::isFreeRate(m.rate))
+            cycles = static_cast<double>(freeSamples) / sampleRate * euclid::modRateCentiHz(m.rate) / 100.0;
+        else if (clockRunning)
+            cycles = clockPos / euclid::modRateToMicroSteps(m.rate);
+        else
+            cycles = -1; // stopped: synced ones hold
+        if (cycles >= 0)
+            masterNow[i] = masterShape(i, cycles + m.phase / 100.0);
+        const FxTarget& t = kFxTargetList[m.cc - 1];
+        const int v = f.*t.m + static_cast<int>(lroundf(masterNow[i] * m.amount / 100.0f * (t.hi - t.lo)));
+        f.*t.m = v < t.lo ? t.lo : (v > t.hi ? t.hi : v);
+    }
+}
+
 void Sound::allOff()
 {
     for (int s = 0; s < kStrips; s++)
@@ -437,22 +588,51 @@ void Sound::renderBlock(float* out, int frames)
         memset(strip, 0, bytes);
         if (inst[s])
             tsf_render_float(inst[s], strip, frames, 1);
+        // The synth settings modulators move: on for this block, then back.
+        synth::Patch saved;
+        const bool modded = modAny[s] && synthPreset[s] >= 0;
+        if (modded)
+        {
+            saved = patches[s];
+            for (int k = 0; k < synth::kParamCount; k++)
+            {
+                const float o = modOff[s][kMixTargets + k];
+                if (o == 0 || k == synth::kEngine)
+                    continue;
+                const synth::ParamInfo& info = synth::paramInfo(k);
+                const int v = patches[s].v[k] + static_cast<int>(lroundf(o * (info.hi - info.lo)));
+                patches[s].v[k] = static_cast<int16_t>(v < info.lo ? info.lo : (v > info.hi ? info.hi : v));
+            }
+        }
         synths.render(s, strip, frames, partBend[s]);
+        if (modded)
+            patches[s] = saved;
         sampleRender(s, strip, frames);
 
         const Mix& m = mixes[s];
         const int* h = held[s];
+        // A setting: a MIDI CC holding it, else the strip's, then moved by
+        // its modulators (target t, over lo..hi).
+        const float* mo = modOff[s];
         auto value = [&](int which, int base) { return h[which] >= 0 ? h[which] : base; };
-        filters[s].set(value(kHeldCutoff, m.cutoff), value(kHeldResonance, m.resonance), sampleRate);
+        auto moved = [&](int v, int t, int lo, int hi) {
+            if (!modAny[s] || mo[t] == 0)
+                return v;
+            v += static_cast<int>(lroundf(mo[t] * (hi - lo)));
+            return v < lo ? lo : (v > hi ? hi : v);
+        };
+        filters[s].set(moved(value(kHeldCutoff, m.cutoff), 2, 0, 127), moved(value(kHeldResonance, m.resonance), 3, 0, 127),
+                       sampleRate);
         filters[s].process(strip, frames);
 
         // Volume: 100 is as played, 127 about +4 dB. Pan: equal power.
-        const float v = value(kHeldVolume, m.volume) / 100.0f;
+        const float v = moved(value(kHeldVolume, m.volume), 0, 0, 127) / 100.0f;
         const float gain = v * v;
-        const float angle = (value(kHeldPan, m.pan) + 64) / 127.0f * (kTwoPi / 4);
+        const float angle = (moved(value(kHeldPan, m.pan), 1, -64, 63) + 64) / 127.0f * (kTwoPi / 4);
         const float gl = gain * cosf(angle) * 1.41421356f, gr = gain * sinf(angle) * 1.41421356f;
-        const float rs = value(kHeldReverb, m.reverb) / 127.0f, ds = value(kHeldDelay, m.delay) / 127.0f;
-        const float cs = m.clouds / 127.0f;
+        const float rs = moved(value(kHeldReverb, m.reverb), 4, 0, 127) / 127.0f,
+                    ds = moved(value(kHeldDelay, m.delay), 5, 0, 127) / 127.0f;
+        const float cs = moved(m.clouds, 6, 0, 127) / 127.0f;
         float peak = peaks[s] * meterFall;
         for (int i = 0; i < frames; i++)
         {
@@ -478,7 +658,8 @@ void Sound::renderBlock(float* out, int frames)
     }
 
     // The effects run on even when nothing's sent, so their tails ring out.
-    const Fx& f = effects;
+    Fx f = effects;
+    masterFx(f, frames); // the master modulators move them, this block
     reverb.set(f.reverbSize, f.reverbDamp);
     reverb.process(reverbIn, out, frames, f.reverbLevel / 127.0f);
     delay.set(f.delayTime, f.delayFeedback, f.delayPingPong != 0, tempo);

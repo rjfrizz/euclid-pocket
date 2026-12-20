@@ -552,12 +552,50 @@ constexpr int kChannelRowCount = sizeof(kChannelRows) / sizeof(kChannelRows[0]);
 constexpr int kGlobalRowCount = sizeof(kGlobalRows) / sizeof(kGlobalRows[0]);
 
 // The modulators page: the selected channel's modulator `selectedMod()`.
-Mod getMod(Ui& u) { return E().getExpression(u.selectedChannel()).mod[u.selectedMod()]; }
+// The modulator picked: the channel's, or (right past D) a master one.
+Mod getMod(Ui& u)
+{
+    if (u.inMasterMods())
+        return P().sound().masterMod(u.selectedMod());
+    return E().getExpression(u.selectedChannel()).mod[u.selectedMod()];
+}
 void putMod(Ui& u, const Mod& m)
 {
+    if (u.inMasterMods())
+    {
+        P().lock();
+        P().sound().masterMod(u.selectedMod()) = m;
+        P().unlock();
+        return;
+    }
     Expression x = E().getExpression(u.selectedChannel());
     x.mod[u.selectedMod()] = m;
     E().setExpression(u.selectedChannel(), x);
+}
+
+// What a channel's modulator can reach past the engine's own destinations:
+// its strip, then its synth patch's settings (its engine's, as the Synth
+// page has them). Sound targets (Sound::kModTargets).
+std::vector<int> channelTargets(Ui& u);
+const char* targetName(int t);
+// A channel modulator's Dest row: the engine's destinations, then the
+// channel's targets (as a CC, the target's).
+int destChoice(Ui& u, const Mod& m)
+{
+    if (m.dest == ModDest::cc)
+    {
+        const int t = Sound::targetOfCc(m.cc);
+        const std::vector<int> ts = channelTargets(u);
+        for (size_t i = 0; i < ts.size(); i++)
+            if (ts[i] == t)
+                return static_cast<int>(ModDest::count) + static_cast<int>(i);
+    }
+    return static_cast<int>(m.dest);
+}
+bool modRawCc(Ui& u)
+{
+    const Mod m = getMod(u);
+    return m.dest == ModDest::cc && destChoice(u, m) < static_cast<int>(ModDest::count);
 }
 
 bool modEuclid(Ui& u) { return isEuclidShape(getMod(u).shape); }
@@ -597,9 +635,36 @@ constexpr uint8_t kAutoRotate[] = {0, 1, 2, 4, 8};
     }
 
 const Row kModRows[] = {
-    MOD_ROW("Dest", dest, 0, static_cast<int>(ModDest::count) - 1, 1,
-            [](Ui&, int v, char* o, size_t n) { copyText(o, n, modDestName(static_cast<ModDest>(v))); }, nullptr,
-            nullptr),
+    {"Dest", [](Ui& u) { return destChoice(u, getMod(u)); },
+     [](Ui& u, int v) {
+         Mod m = getMod(u);
+         const int count = static_cast<int>(ModDest::count);
+         if (v < count)
+         {
+             m.dest = static_cast<ModDest>(v);
+             if (m.dest == ModDest::cc && Sound::targetOfCc(m.cc) >= 0)
+                 m.cc = 1; // MIDI CC: a plain one (the mod wheel), not a target's
+         }
+         else
+         {
+             const std::vector<int> ts = channelTargets(u);
+             m.dest = ModDest::cc;
+             m.cc = static_cast<uint8_t>(Sound::ccOfTarget(ts[static_cast<size_t>(v - count) % ts.size()]));
+         }
+         putMod(u, m);
+     },
+     [](Ui& u, int v, char* o, size_t n) {
+         const int count = static_cast<int>(ModDest::count);
+         if (v < count)
+             copyText(o, n, modDestName(static_cast<ModDest>(v)));
+         else
+         {
+             const std::vector<int> ts = channelTargets(u);
+             copyText(o, n, targetName(ts[static_cast<size_t>(v - count) % ts.size()]));
+         }
+     },
+     0, 0, 1, [](Ui& u) { return static_cast<int>(ModDest::count) + static_cast<int>(channelTargets(u).size()) - 1; },
+     false, nullptr},
     MOD_ROW("Shape", shape, 0, static_cast<int>(ModShape::count) - 1, 1,
             [](Ui&, int v, char* o, size_t n) { copyText(o, n, modShapeName(static_cast<ModShape>(v))); }, nullptr,
             nullptr),
@@ -637,11 +702,51 @@ const Row kModRows[] = {
     MOD_ROW("Length", length, 1, kMaxSteps, 4, fmtInt, nullptr, modEnvelope),
     MOD_ROW("Target", target, 0, kModsPerChannel - 1, 1,
             [](Ui&, int v, char* o, size_t n) { snprintf(o, n, "Mod %c", 'A' + v); }, nullptr, modTargets),
-    MOD_ROW("CC", cc, 0, 127, 10, fmtInt, nullptr, modCc),
+    MOD_ROW("CC", cc, 0, 127, 10, fmtInt, nullptr, modRawCc),
     MOD_ROW("Delay", delay, 0, kModTimeCount - 1, 4, fmtModTime, nullptr, modTimed),
     MOD_ROW("Fade", fade, 0, kModTimeCount - 1, 4, fmtModTime, nullptr, modTimed),
 };
 constexpr int kModRowCount = sizeof(kModRows) / sizeof(kModRows[0]);
+
+// The master modulators' settings: an effect, a smooth shape, and the rest.
+constexpr ModShape kMasterShapes[] = {ModShape::sine,  ModShape::triangle,     ModShape::square, ModShape::sawUp,
+                                      ModShape::sawDown, ModShape::randomSteps, ModShape::smoothRandom, ModShape::drift};
+constexpr int kMasterShapeCount = sizeof(kMasterShapes) / sizeof(kMasterShapes[0]);
+const Row kMasterRows[] = {
+    {"Dest", [](Ui& u) { const Mod m = getMod(u); return m.dest == ModDest::off ? 0 : static_cast<int>(m.cc); },
+     [](Ui& u, int v) {
+         Mod m = getMod(u);
+         m.dest = v ? ModDest::cc : ModDest::off;
+         m.cc = static_cast<uint8_t>(v);
+         putMod(u, m);
+     },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, Sound::fxTargetName(v)); }, 0, Sound::kFxTargets, 1, nullptr,
+     false, nullptr},
+    {"Shape",
+     [](Ui& u) {
+         const Mod m = getMod(u);
+         for (int i = 0; i < kMasterShapeCount; i++)
+             if (kMasterShapes[i] == m.shape)
+                 return i;
+         return 0;
+     },
+     [](Ui& u, int v) {
+         Mod m = getMod(u);
+         m.shape = kMasterShapes[v];
+         putMod(u, m);
+     },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, modShapeName(kMasterShapes[v])); }, 0, kMasterShapeCount - 1, 1,
+     nullptr, false, nullptr},
+    MOD_ROW("Amount", amount, -100, 100, 10, [](Ui&, int v, char* o, size_t n) { snprintf(o, n, "%+d%%", v); },
+            nullptr, nullptr),
+    MOD_ROW("Rate", rate, 0, static_cast<int>(ModRate::count) - 1, 1,
+            [](Ui&, int v, char* o, size_t n) { copyText(o, n, modRateName(static_cast<ModRate>(v))); }, nullptr,
+            nullptr),
+    MOD_ROW("Phase", phase, 0, 99, 10, fmtPercent, nullptr, nullptr),
+};
+constexpr int kMasterRowCount = sizeof(kMasterRows) / sizeof(kMasterRows[0]);
+const Row* modRows(Ui& u) { return u.inMasterMods() ? kMasterRows : kModRows; }
+int modRowCount(Ui& u) { return u.inMasterMods() ? kMasterRowCount : kModRowCount; }
 bool rowShown(Ui& u, const Row& r) { return !r.shown || r.shown(u); }
 
 // The Lanes page: lane 0 is the Shift pitch lane, 1-7 the engine's
@@ -1016,6 +1121,36 @@ SynthLayout synthLayout(const synth::Patch* patch)
     return {kSynthColumns, kSynthColumnCount};
 }
 
+std::vector<int> channelTargets(Ui& u)
+{
+    std::vector<int> ts;
+    for (int t = 0; t < Sound::kMixTargets; t++)
+        ts.push_back(t);
+    const int ch = u.selectedChannel();
+    const Expression x = E().getExpression(ch);
+    const synth::Patch* patch = P().sound().stripPatch(x.output == ChannelOutput::sampler ? Sound::kParts + ch : ch);
+    if (patch)
+    {
+        const SynthLayout l = synthLayout(patch);
+        for (int c = 0; c < l.count; c++)
+            for (int r = 0; r < l.columns[c].count; r++)
+                if (l.columns[c].params[r] != synth::kEngine)
+                    ts.push_back(Sound::kMixTargets + l.columns[c].params[r]);
+    }
+    return ts;
+}
+
+const char* targetName(int t)
+{
+    static const char* const mix[Sound::kMixTargets] = {"Volume",      "Pan",        "Strip cutoff", "Strip reso",
+                                                        "Reverb send", "Delay send", "Clouds send"};
+    if (t >= 0 && t < Sound::kMixTargets)
+        return mix[t];
+    if (t >= Sound::kMixTargets && t < Sound::kModTargets)
+        return synth::paramInfo(t - Sound::kMixTargets).label;
+    return "?";
+}
+
 const Row& rowAt(int column, int index) { return column == 0 ? kChannelRows[index] : kGlobalRows[index]; }
 int rowCount(int column) { return column == 0 ? kChannelRowCount : kGlobalRowCount; }
 int rowHi(Ui& u, const Row& r) { return r.hiFn ? r.hiFn(u) : r.hi; }
@@ -1092,6 +1227,8 @@ struct Config
     Sound::Mix mix[Sound::kStrips];
     bool hasFx = false;
     Sound::Fx fx;
+    bool hasMaster = false; // the master modulators
+    Mod master[Sound::kMasterMods];
     std::string midi;
     int clock = -1;
     int voicing = -1, pitchLanes = -1, held = -1; // the harmony settings
@@ -1205,6 +1342,23 @@ Config readConfigFrom(std::istream& in)
                 c.hasFx = true;
             }
         }
+        else if (k == "master")
+        {
+            // master I TARGET SHAPE AMOUNT RATE PHASE (target 0: off)
+            int i = -1, t = 0, sh = 0, a = 0, r = 0, ph = 0;
+            l >> i >> t >> sh >> a >> r >> ph;
+            if (!l || i < 0 || i >= Sound::kMasterMods)
+                continue;
+            Mod m;
+            m.cc = static_cast<uint8_t>(t < 0 || t > Sound::kFxTargets ? 0 : t);
+            m.dest = m.cc ? ModDest::cc : ModDest::off;
+            m.shape = sh >= 0 && sh < static_cast<int>(ModShape::count) ? static_cast<ModShape>(sh) : ModShape::sine;
+            m.amount = static_cast<int8_t>(a < -100 ? -100 : (a > 100 ? 100 : a));
+            m.rate = r >= 0 && r < static_cast<int>(ModRate::count) ? static_cast<ModRate>(r) : ModRate::bar1;
+            m.phase = static_cast<uint8_t>(ph < 0 || ph > 99 ? 0 : ph);
+            c.master[i] = m;
+            c.hasMaster = true;
+        }
         else if (k == "midi")
             c.midi = restOf(l);
         else if (k == "harmony")
@@ -1294,6 +1448,13 @@ void writeSound(std::ostream& c)
       << f.cloudsPosition << " " << f.cloudsSize << " " << f.cloudsPitch << " " << f.cloudsDensity << " "
       << f.cloudsTexture << " " << f.cloudsFeedback << " " << f.cloudsSpread << " " << f.cloudsReverb << " "
       << f.cloudsFreeze << " " << f.cloudsLevel << " " << f.cloudsPitchFrom << "\n";
+    for (int i = 0; i < Sound::kMasterMods; i++)
+    {
+        const Mod& m = snd.masterMod(i);
+        c << "master " << i << " " << (m.dest == ModDest::off ? 0 : static_cast<int>(m.cc)) << " "
+          << static_cast<int>(m.shape) << " " << static_cast<int>(m.amount) << " " << static_cast<int>(m.rate) << " "
+          << static_cast<int>(m.phase) << "\n";
+    }
 }
 
 void applyHarmony(const Config& c)
@@ -1358,6 +1519,9 @@ void applyConfig(Ui& u, const Config& c)
         }
     if (c.hasFx)
         snd.fx() = c.fx;
+    if (c.hasMaster)
+        for (int i = 0; i < Sound::kMasterMods; i++)
+            snd.masterMod(i) = c.master[i];
     P().unlock();
 }
 
@@ -1409,6 +1573,9 @@ void applySound(const Config& c, uint32_t strips, bool fx)
         }
     if (fx && c.hasFx)
         snd.fx() = c.fx;
+    if (fx && c.hasMaster)
+        for (int i = 0; i < Sound::kMasterMods; i++)
+            snd.masterMod(i) = c.master[i];
     P().unlock();
 }
 } // namespace
@@ -3688,6 +3855,8 @@ void Ui::update(uint32_t ms)
         for (int ch = 0; ch < kChannels; ch++)
             for (int m = 0; m < kModsPerChannel; m++)
                 history[ch][m][historyAt] = E().getModValue(ch, m);
+        for (int m = 0; m < Sound::kMasterMods; m++)
+            masterHistory[m][historyAt] = static_cast<int16_t>(P().sound().masterValue(m) * 1000);
     }
 }
 
@@ -3721,7 +3890,7 @@ void Ui::clampSynthCursor(const synth::Patch* patch)
 const Ui::Row* Ui::currentRow()
 {
     if (page == 1)
-        return &kModRows[modRow];
+        return &modRows(*this)[modRow];
     if (page == 3)
         return mixFx ? (fxClouds ? &kCloudsRows[cloudsRow] : &kFxRows[fxRow]) : &kMixRows[mixRow];
     return &rowAt(column, row[column]);
@@ -3730,10 +3899,12 @@ const Ui::Row* Ui::currentRow()
 // The next row shown, up or down from the one picked, round the ends.
 void Ui::moveModRow(int d)
 {
-    for (int i = 1; i <= kModRowCount; i++)
+    const Row* rows = modRows(*this);
+    const int count = modRowCount(*this);
+    for (int i = 1; i <= count; i++)
     {
-        const int r = ((modRow + d * i) % kModRowCount + kModRowCount) % kModRowCount;
-        if (rowShown(*this, kModRows[r]))
+        const int r = ((modRow + d * i) % count + count) % count;
+        if (rowShown(*this, rows[r]))
         {
             modRow = r;
             return;
@@ -3920,7 +4091,9 @@ void Ui::moveRow(int& r, const Row* rows, int count, int d)
 // the nearest above.
 void Ui::snapModRow()
 {
-    while (modRow > 0 && !rowShown(*this, kModRows[modRow]))
+    if (modRow >= modRowCount(*this))
+        modRow = modRowCount(*this) - 1;
+    while (modRow > 0 && !rowShown(*this, modRows(*this)[modRow]))
         modRow--;
 }
 
@@ -4082,7 +4255,11 @@ void Ui::act(Button b, bool repeat)
                 break;
             else if (page == 1)
             {
-                mod = (mod + d + kModsPerChannel) % kModsPerChannel;
+                // A-D, then the master modulators 1-4, round.
+                const int at = (mod + (masterMods ? kModsPerChannel : 0) + d + 2 * kModsPerChannel) %
+                               (2 * kModsPerChannel);
+                masterMods = at >= kModsPerChannel;
+                mod = at % kModsPerChannel;
                 snapModRow();
             }
             else if (page == 4)
@@ -5003,37 +5180,43 @@ void Ui::drawMods(Canvas& c)
     {
         const int x0 = kMargin + m * (w + gap);
         const bool here = m == mod;
-        const Mod& md = x.mod[m];
+        const Mod md = masterMods ? P().sound().masterMod(m) : x.mod[m];
         const bool on = md.dest != ModDest::off;
         if (here)
             c.rect(x0 - 2, kPanelY - 2, w + 4, h + 4, kAccent, 18, 150);
         c.rect(x0, kPanelY, w, h, kCard, 16);
 
         // A badge with its letter, and where it goes.
-        char letter[2] = {static_cast<char>('A' + m), 0};
+        // The master modulators (M1-M4) move the effects.
+        char letter[3] = {static_cast<char>(masterMods ? 'M' : 'A' + m), static_cast<char>(masterMods ? '1' + m : 0), 0};
         const int cy = kPanelY + 34;
-        c.rect(x0 + 16, cy - 16, 32, 32, on ? kAccent : kFaint, 16);
-        label(c, x0 + 32, cy, letter, on ? kCard : kDim, 19, Weight::bold, Align::center);
+        c.rect(x0 + 16, cy - 16, masterMods ? 40 : 32, 32, on ? kAccent : kFaint, 16);
+        label(c, x0 + (masterMods ? 36 : 32), cy, letter, on ? kCard : kDim, masterMods ? 17 : 19, Weight::bold,
+              Align::center);
         char dest[32];
         snprintf(dest, sizeof(dest), "%s", on ? modDestName(md.dest) : "Off");
-        if (md.dest == ModDest::cc)
+        if (masterMods)
+            snprintf(dest, sizeof(dest), "%s", on ? Sound::fxTargetName(md.cc) : "Off");
+        else if (md.dest == ModDest::cc && Sound::targetOfCc(md.cc) >= 0)
+            snprintf(dest, sizeof(dest), "%s", targetName(Sound::targetOfCc(md.cc)));
+        else if (md.dest == ModDest::cc)
             snprintf(dest, sizeof(dest), "CC %d", md.cc);
         else if (md.dest == ModDest::modAmount || md.dest == ModDest::modRate)
             snprintf(dest, sizeof(dest), "%c %s", 'A' + md.target, md.dest == ModDest::modAmount ? "depth" : "rate");
-        fit(c, dest, w - 76, 22, Weight::bold);
-        label(c, x0 + 60, cy, dest, on ? kText : kDim, 22, Weight::bold);
+        fit(c, dest, w - 84, 22, Weight::bold);
+        label(c, x0 + (masterMods ? 68 : 60), cy, dest, on ? kText : kDim, 22, Weight::bold);
 
         // The graph: the last two seconds, newest at the right. Smooth
         // shapes swing both ways round the middle, Euclidean ones push up.
         const int gx = x0 + 14, gy = kPanelY + 66, gw = w - 28, gh = 76;
         c.rect(gx, gy, gw, gh, kBg, 10);
-        const bool bipolar = !isEuclidShape(md.shape);
+        const bool bipolar = masterMods || !isEuclidShape(md.shape);
         const int base = bipolar ? gy + gh / 2 : gy + gh - 8;
         const int span = bipolar ? gh / 2 - 8 : gh - 16;
         if (bipolar)
             c.rect(gx + 8, base, gw - 16, 1, kFaint);
         const uint32_t ink = on ? (here ? kAccent : kSoft) : kDim;
-        const int16_t* hist = history[channel][m];
+        const int16_t* hist = masterMods ? masterHistory[m] : history[channel][m];
         int prevY = -1;
         for (int k = 0; k < kHistory; k++)
         {
@@ -5052,11 +5235,12 @@ void Ui::drawMods(Canvas& c)
         // at this one while drawing).
         mod = m;
         int top = kPanelY + 156;
-        for (int i = 0; i < kModRowCount; i++)
+        const Row* rows = modRows(*this);
+        for (int i = 0; i < modRowCount(*this); i++)
         {
-            if (!rowShown(*this, kModRows[i]))
+            if (!rowShown(*this, rows[i]))
                 continue;
-            drawRow(c, kModRows[i], x0, top, w, here && i == modRow);
+            drawRow(c, rows[i], x0, top, w, here && i == modRow);
             top += kPanelLine;
         }
         mod = saved;

@@ -184,7 +184,8 @@ class Ui
     // lanes, the mixer, its synth sound, the sets and scenes.
     static constexpr int kPages = 6;
     int page = 0;
-    int mod = 0;    // the modulator picked (A-D)
+    int mod = 0;    // the modulator picked (A-D, or the master's 1-4)
+    bool masterMods = false; // the Mods page showing the master modulators (right past D)
     int modRow = 0; // its row, an index into the modulator rows (some hidden)
 
     // Lanes page: the lane picked (0 the Shift pitch lane, then the
@@ -415,6 +416,7 @@ class Ui
     // Each modulator's recent values, for the graphs: 8 channels, 4 each.
     static constexpr int kHistory = 128;
     int16_t history[8][4][kHistory] = {};
+    int16_t masterHistory[4][kHistory] = {}; // the master modulators'
     int historyAt = 0;
     uint32_t nextSample = 0;
 
@@ -449,6 +451,7 @@ class Ui
     // For the rows' callbacks.
     int selectedChannel() const { return channel; }
     int selectedMod() const { return mod; }
+    bool inMasterMods() const { return masterMods; }
     int selectedLane() const { return lane; }
     int& progressionIndex() { return progIndex; }
     int& setFile() { return setIndex; }

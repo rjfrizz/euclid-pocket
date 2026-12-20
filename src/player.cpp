@@ -149,7 +149,8 @@ void onSampleOff(uint8_t ch) { snd().samplerOff(ch); }
 void onCc(uint8_t cc, uint8_t value, uint8_t channel)
 {
     const int part = channel - 1;
-    if (toSound(part))
+    // A Sound target's CC is applied straight from the modulator (above).
+    if (toSound(part) && Sound::targetOfCc(cc) < 0)
         snd().controlChange(part, cc, value);
     if (toMidi(part))
     {
@@ -296,6 +297,23 @@ void Player::render(float* out, int frames)
             if (due < n)
                 n = due < 1 ? 1 : due;
         }
+        // Modulators on the sound's own settings (a CC that's a Sound
+        // target): their output now, straight onto the strip and patch.
+        snd.clearModOffsets();
+        if (playing)
+            for (int ch = 0; ch < euclid::kChannels; ch++)
+                for (int k = 0; k < euclid::kModsPerChannel; k++)
+                {
+                    const euclid::Mod& m = euclidEngine.getLiveMod(ch, k);
+                    if (m.dest != euclid::ModDest::cc)
+                        continue;
+                    const int t = Sound::targetOfCc(m.cc);
+                    if (t < 0)
+                        continue;
+                    const bool mono = euclidEngine.getLiveExpression(ch).output == euclid::ChannelOutput::sampler;
+                    snd.addModOffset(mono ? Sound::kParts + ch : ch, t, euclidEngine.getModOutput(ch, k) / 1000.0f);
+                }
+        snd.setClock(playPos + (playing ? 1.0 - samplesToNext / perMicro : 0.0), playing);
         snd.render(out + 2 * done, n);
         framePos += n;
         if (playing)

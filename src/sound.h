@@ -1,5 +1,6 @@
 #pragma once
 
+#include "euclid/euclidEngine.h"
 #include "fx.h"
 #include "recorder.h"
 #include "samples.h"
@@ -158,6 +159,34 @@ class Sound
     // Interleaved stereo.
     void render(float* out, int frames);
 
+    // Modulation targets: a strip's mix (volume, pan, cutoff, resonance,
+    // reverb, delay and Clouds sends), then its synth patch's settings. A
+    // channel's modulator reaches one as a MIDI CC (its CC number below),
+    // so the Tracker sends the same to a MIDI device; here the player adds
+    // the modulator's output straight on, each block, as `offset` (-1..1,
+    // of the setting's whole range).
+    static constexpr int kMixTargets = 7;
+    static constexpr int kModTargets = kMixTargets + synth::kParamCount;
+    static int targetOfCc(int cc); // -1 for a CC that's no target
+    static int ccOfTarget(int target);
+    void clearModOffsets();
+    void addModOffset(int strip, int target, float offset);
+
+    // The master modulators: four, on the effects (Fx), smooth shapes only.
+    // A Mod's shape, amount, rate and phase; `cc` holds the effect (one of
+    // kFxTargets + 1; 0 off). Their clock: the play position (micro-steps)
+    // for synced rates, the sample count for free ones.
+    static constexpr int kMasterMods = 4;
+    static constexpr int kFxTargets = 14;
+    static const char* fxTargetName(int target);
+    euclid::Mod& masterMod(int i) { return masters[i & 3]; }
+    float masterValue(int i) const { return masterNow[i & 3]; } // -1..1, as last heard
+    void setClock(double microSteps, bool playing)
+    {
+        clockPos = microSteps;
+        clockRunning = playing;
+    }
+
     // Dynamics (Heat and Cool): every strip's level, in dB, glided to
     // (about 40 ms), so notes already sounding swell and fade too, before
     // the effects.
@@ -192,6 +221,17 @@ class Sound
     Recorder rec;
     int cloudsNote = 0; // Pitch from's last note (audio thread)
     std::atomic<float> dynTarget{0}; // dB (screen thread)
+    float modOff[kStrips][kModTargets] = {};
+    bool modAny[kStrips] = {};
+    euclid::Mod masters[kMasterMods];
+    float masterNow[kMasterMods] = {};
+    float masterLevel[kMasterMods] = {}; // drift's walk
+    int64_t masterCycle[kMasterMods] = {};
+    double clockPos = 0;
+    bool clockRunning = false;
+    uint64_t freeSamples = 0; // the free-running clock
+    float masterShape(int i, double cycles);
+    void masterFx(Fx& f, int frames);
     float dynGain = 1;     // as heard, gliding to it
     float dynRamp[kBlock]; // this block's
     float recStrip[kStrips][2 * kBlock]; // each strip's block, for the recorder
