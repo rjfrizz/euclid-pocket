@@ -76,7 +76,25 @@ jobs:
         run: |
           gradle assembleRelease --no-daemon -PbuildNumber=$BUILD_NUMBER
           cp app/build/outputs/apk/release/app-release.apk euclid-pocket-0.1.$BUILD_NUMBER.apk
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs euclid-pocket-0.1.$BUILD_NUMBER.apk | head -3
+
+      # Signed with the same key as the Obtainium build of the same number
+      # (so it installs over it), and not debuggable.
+      - name: Check
+        working-directory: euclid-pocket/android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          gh release download "build-$BUILD_NUMBER" --repo "${{ github.repository }}" -D obtainium
+          cert() { "$tools/apksigner" verify --print-certs "$1" | grep 'SHA-256 digest'; }
+          echo "release build: $(cert euclid-pocket-0.1.$BUILD_NUMBER.apk)"
+          echo "obtainium:     $(cert obtainium/*.apk)"
+          [ "$(cert euclid-pocket-0.1.$BUILD_NUMBER.apk)" = "$(cert obtainium/*.apk)" ] || { echo "::error::different keys"; exit 1; }
+          "$tools/aapt" dump badging euclid-pocket-0.1.$BUILD_NUMBER.apk | grep -E "^package"
+          if "$tools/aapt" dump badging euclid-pocket-0.1.$BUILD_NUMBER.apk | grep -q "application-debuggable"; then
+            echo "::error::debuggable"; exit 1
+          fi
+          echo "not debuggable; obtainium build: $("$tools/aapt" dump badging obtainium/*.apk | grep -c application-debuggable) debuggable line(s)"
 
       - uses: actions/upload-artifact@v4
         with:
