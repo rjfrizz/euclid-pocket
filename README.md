@@ -229,9 +229,12 @@ screen shows what each key is set to.
 **Sticking them:** tap X, Y or Z twice quickly and it
 stays on as it is (the header says STUCK), so you can let go and use the
 D-pad for anything else: Heat keeps building, Fill keeps its pulses and
-range, Freeze holds. Hold the button again to change it with the D-pad as
-usual (it stays stuck when you let go); tap it once to turn it off.
-Launching a scene or stopping ends it as before.
+range, Freeze holds. It doesn't stop between the two taps (a
+quick tap stays on a moment, waiting for the second). Already holding one,
+say Freeze slid toward the next notes: tap **B** and it sticks just as it
+is. Hold the button again to change it with the D-pad as usual (it stays
+stuck when you let go); tap it once to turn it off. Launching a scene or
+Home lets go of everything stuck, as does stopping.
 
 **Stack** (hold L2): make several changes and they wait, then land on the
 same beat when you let go of L2 (at the next launch point): start a

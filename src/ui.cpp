@@ -2171,7 +2171,10 @@ void Ui::scene(int s, bool save)
     if (!save && stackRefuses())
         return;
     if (!save)
+    {
+        releaseStuck();
         heatStop(false);
+    }
     const char letter = static_cast<char>('A' + s);
     const int slot = library::currentSlot();
     if (save)
@@ -3795,7 +3798,10 @@ void Ui::home(bool keep)
     if (stackRefuses())
         return;
     if (!keep)
+    {
+        releaseStuck();
         heatStop(false);
+    }
     if (keep)
     {
         if (!library::keepAsHome())
@@ -3841,6 +3847,30 @@ void Ui::press(Button b)
     lastButton = b;
     heldMs[i] = now;
     nextRepeat[i] = now + 350;
+    // B while X, Y or Z is held (and playing): it sticks as it is, Freeze's
+    // slide and all, without stopping.
+    if (b == Button::b && !held[static_cast<int>(Button::a)] && !held[static_cast<int>(Button::select)])
+    {
+        bool stuckOne = false;
+        for (int k = 0; k < 3; k++)
+        {
+            const Button pb = performButton(k);
+            if (!performing[static_cast<int>(pb)] || stuck[k] || !actionActive(performAct[k]))
+                continue;
+            stuck[k] = true;
+            adjusted[k] = true; // letting go of it doesn't let go
+            stickNext[k] = false;
+            stuckOne = true;
+            const char* const keys[3] = {"X", "Y", "Z"};
+            say(std::string(performAct[k] == kActHeat && heatDir < 0 ? "Cool" : performActionName(performAct[k])) +
+                " stuck: the D-pad is free; tap " + keys[k] + " to let go");
+        }
+        if (stuckOne)
+        {
+            held[i] = false; // B did only this
+            return;
+        }
+    }
     // Help open: any button closes it (and does nothing else).
     if (helpOpen)
     {
@@ -3931,11 +3961,18 @@ void Ui::release(Button b)
             stuck[k] = true;
             say(std::string(name) + " stuck: the D-pad is free; tap " + keys[k] + " to let go, hold it to change it");
         }
+        else if (tap)
+        {
+            // A quick tap: on a moment longer, so a second tap sticks it
+            // without it stopping in between.
+            stickNext[k] = false;
+            lingering[k] = true;
+            lingerUntil[k] = now + 350;
+        }
         else
         {
             stickNext[k] = false;
             performRelease(b);
-            quickTap[k] = tap;
             performUp[k] = now;
         }
     }
@@ -3969,8 +4006,16 @@ void Ui::update(uint32_t ms)
     now = ms;
     // Stuck, then ended some other way (a scene, Stop): not stuck any more.
     for (int k = 0; k < 3; k++)
+    {
+        if (lingering[k] && now >= lingerUntil[k])
+        {
+            lingering[k] = false;
+            if (!held[static_cast<int>(performButton(k))])
+                performRelease(performButton(k));
+        }
         if (stuck[k] && !held[static_cast<int>(performButton(k))] && !actionActive(performAct[k]))
             stuck[k] = false;
+    }
     if (E().getChangeCount() != partsCount)
     {
         fixParts();
@@ -4408,7 +4453,14 @@ void Ui::act(Button b, bool repeat)
         adjusted[k] = false;
         if (stuck[k])
             return; // already on: held again, the D-pad plays it
-        stickNext[k] = quickTap[k] && now - performUp[k] < 350;
+        if (lingering[k])
+        {
+            // The second tap: it never stopped, and sticks on letting go.
+            lingering[k] = false;
+            stickNext[k] = true;
+            return;
+        }
+        stickNext[k] = false;
         performPress(b);
         return;
     }
@@ -4646,6 +4698,19 @@ void Ui::heatTick(bool force)
 
 // Heat off: each channel back as it was (restore), or left as it is (a
 // scene or set has just replaced them).
+void Ui::releaseStuck()
+{
+    for (int k = 0; k < 3; k++)
+    {
+        if (!stuck[k] && !lingering[k])
+            continue;
+        stuck[k] = lingering[k] = false;
+        // Heat's left to heatStop (the scene's own levels come with it).
+        if (performAct[k] != kActHeat && !held[static_cast<int>(performButton(k))])
+            performRelease(performButton(k));
+    }
+}
+
 void Ui::heatStop(bool restore)
 {
     for (int k = 0; k < 3; k++)
@@ -4838,6 +4903,7 @@ void Ui::setPerformAction(int k, int a)
     }
     performAct[k] = a;
     quickTap[k] = false;
+    lingering[k] = false;
 }
 
 void Ui::performPress(Button b)
@@ -6421,7 +6487,7 @@ void Ui::drawHelp(Canvas& c)
           {"Y", keyHelp[1].c_str()},
           {"Z  (R stick)", keyHelp[2].c_str()},
           {"L2 (hold)", "stack: changes land together"},
-          {"X / Y / Z twice", "stays on, pad free; tap: off"}}},
+          {"X/Y/Z twice, or + B", "stays on, pad free; tap: off"}}},
         {"Notes, roles, scenes",
          7,
          {{"Select + pad", "notes ^ up 8ve, v down, > 5th, < 4th"},

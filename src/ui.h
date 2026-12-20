@@ -402,6 +402,9 @@ class Ui
     bool stuck[3] = {};
     bool stickNext[3] = {};   // this press is the second tap: stick on release
     bool quickTap[3] = {};    // the last release was a quick tap
+    bool lingering[3] = {};   // a quick tap's effect, kept on a moment for a second tap
+    uint32_t lingerUntil[3] = {};
+    void releaseStuck();      // a scene or Home launched: everything stuck lets go
     bool adjusted[3] = {};    // the D-pad played it during this press
     uint32_t performDown[3] = {}, performUp[3] = {};
     static int performIndex(Button b) { return b == Button::x ? 0 : (b == Button::y ? 1 : (b == Button::z ? 2 : -1)); }
