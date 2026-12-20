@@ -268,10 +268,45 @@ other modes (**Scale in 3s down**... **Arp 5ths down**): each is the
 pattern with Order set to Back, and picking one going up sets Order back to
 Fwd. Range sets how far they climb.
 
+**Walking bass** (a Mode): the chord's root on its first pulse, then scale
+steps toward the next chord's root (a chord tone on each beat), and on the
+step before the chord changes a note a semitone off it (or its fifth)
+leading in. With a progression it walks the changes; without one, the key's
+chord a bar at a time. Quarter notes (Division 1/4, Pulses = Steps) walk
+like a jazz bass; Octave and Range keep it low.
+
 **Chord** (a channel's settings, and the Chord lane): Single, Triad, 7th,
 9th, Sus2, Sus4, Power, Quartal, and the two-note dyads: **Dyad 3rd, 4th,
 9th, 11th**, the note and one more that many steps up the scale, so the
 interval follows the key (a major third on C in C major, a minor one on D).
+Then the jazz chords: **11th**, **13th** (1 3 5 7 9 13), **6/9**, **Shell**
+(1 3 7), **Rootless** (3 5 7 9, the note played left out: a pianist's left
+hand) and **Altered** (1 3 b7 #9 b13, in semitones, whatever the scale).
+**Spread** past Widest has the jazz voicings: **Drop 2** (the second note
+from the top an octave down) and **Drop 2+4** (the fourth too).
+
+**Language** (a channel's settings, under Chord %) is for single-note lines:
+**Guide tones** puts the chord's 3rd or 7th on each beat; **Bebop** puts a
+chord tone on each beat and makes the step before each beat a chromatic note
+a semitone off it, leading in (from above or below). **Phrase** makes a line
+breathe: it plays so many bars, then rests so many (Play 2, rest 2...),
+counted from Play, and picks up where it left off.
+
+With **Heat harmony** on (Settings, right column; on by default), Heat also
+plays more outside as it builds: triads become 7ths and then 9ths, 7ths 9ths
+and then 13ths; single notes take guide tones, then bebop's approaches; a
+walking bass steps chromatically more often; and past two thirds each
+dominant chord (Mixolydian, Altered, Phrygian dominant) gets its tritone
+substitute. Cool plays plainer: triads and guide tones. Let go and it's back
+to the written harmony. Off, Heat only moves loudness, length, range and
+density.
+
+**Prog** has the jazz progressions after the others: **Blues** (12 bars),
+**Jazz blues** (with its ii-Vs, the #IV diminished and VI altered),
+**Minor blues**, **ii-V-i minor** (Locrian ii, Altered V), **Tritone ii-V**
+(bII7 for the V), **Rhythm A** and **Rhythm bridge** (rhythm changes),
+**AABA form** (32 bars), **Fifths cycle**, **Major 3rds cycle** (Coltrane's
+cycle) and **Modal vamp** (Dorian, up a half step and back).
 
 **Voice lead** (a channel's settings, under Spread): each chord is voiced
 nearest the one before. The bass (the chord's lowest note) stays where the
@@ -386,6 +421,14 @@ They play on the beat and the note comes in just after (1/96 each, about
 the note, leading into a chord's top note. For "every Nth note", set Advance
 to Pulse and Length to N, with a grace on one step and the rest `-`. On a
 one-shot sample (a drum) any grace is the same hit again: a flam, or a drag.
+
+**Transpose** (after Grace) moves whatever the channel plays: down an
+octave, a 5th or a 4th, 0, or up a 4th, a 5th or an octave (-8va, -5th,
+-4th, 0, +4th, +5th, +8va, the bars low to high), in semitones on top of
+the key. With Advance on Cycle it moves the line a cycle at a time (0,
++4th, +5th, 0 walks a riff round I IV V I); on Step or Pulse it jumps notes
+within the line. Like the Pitch lane, it's off while a progression plays
+when Pitch lanes is "Off in prog".
 
 **Mixer** has a strip for each channel (its part's, or its Mono output's),
 then **Effects** at the right: left /

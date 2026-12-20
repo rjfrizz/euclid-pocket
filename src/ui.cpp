@@ -242,12 +242,37 @@ const Row kChannelRows[] = {
          x.chordSpread = static_cast<uint8_t>(v);
          E().setExpression(u.selectedChannel(), x);
      },
-     [](Ui&, int v, char* o, size_t n) { copyText(o, n, chordSpreadName(static_cast<uint8_t>(v))); }, 0, kMaxSpread,
-     1},
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, chordSpreadName(static_cast<uint8_t>(v))); }, 0,
+     kSpreadCount - 1, 1},
     // Each chord voiced nearest the last (the engine's voiceLeadChord): the
     // bass stays the channel's, the upper voices move the least they can.
     EXPR_ROW("Voice lead", voiceLead, 0, 1, 1, fmtOnOff),
     EXPR_ROW("Chord %", chordChance, 0, 100, 10, fmtPercent),
+    // Jazz phrasing (the engine's): single notes as guide tones (the 3rd or
+    // 7th on each beat) or bebop (chord tones on the beat, chromatic notes
+    // leading into them), and play-then-rest bars.
+    {"Language", [](Ui& u) { return static_cast<int>(E().getExpression(u.selectedChannel()).language); },
+     [](Ui& u, int v) {
+         Expression x = E().getExpression(u.selectedChannel());
+         x.language = static_cast<Language>(v);
+         E().setExpression(u.selectedChannel(), x);
+     },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, languageName(static_cast<Language>(v))); }, 0,
+     static_cast<int>(Language::count) - 1, 1},
+    {"Phrase", [](Ui& u) { return static_cast<int>(E().getExpression(u.selectedChannel()).phrase); },
+     [](Ui& u, int v) {
+         Expression x = E().getExpression(u.selectedChannel());
+         x.phrase = static_cast<uint8_t>(v);
+         E().setExpression(u.selectedChannel(), x);
+     },
+     [](Ui&, int v, char* o, size_t n) {
+         if (v == 0)
+             copyText(o, n, "Off");
+         else
+             snprintf(o, n, "Play %d, rest %d", phrasePlayBars(static_cast<uint8_t>(v)),
+                      phraseRestBars(static_cast<uint8_t>(v)));
+     },
+     0, kPhraseCount - 1, 1},
     {"Octave", [](Ui& u) { return static_cast<int>(E().getExpression(u.selectedChannel()).octave); },
      [](Ui& u, int v) {
          Expression x = E().getExpression(u.selectedChannel());
@@ -501,6 +526,10 @@ const Row kGlobalRows[] = {
     // it's stopped (recordings/, Ui::startRecording).
     {"Record", [](Ui& u) { return u.recordArmed ? 1 : 0; }, [](Ui& u, int v) { u.recordArmed = v != 0; },
      [](Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "With Start" : "Off"); }, 0, 1, 1},
+    // Heat's harmony: as it builds, richer chords, guide tones then bebop,
+    // a chromatic walking bass and tritone subs (Engine::setHeatHarmony).
+    {"Heat harmony", [](Ui&) { return E().getHeatHarmony() ? 1 : 0; }, [](Ui&, int v) { E().setHeatHarmony(v != 0); },
+     fmtOnOff, 0, 1, 1},
     // Face buttons: by position (the bottom one is A, as on the Classic),
     // or by label (A / B and X / Y swapped, for the Nova's labels). Changes
     // at once, so the A held to change it may now be B: letting go still
@@ -754,12 +783,14 @@ bool rowShown(Ui& u, const Row& r) { return !r.shown || r.shown(u); }
 constexpr int kLaneCount = 1 + kLaneKinds;
 constexpr int kLaneColumns = 16; // steps on a grid row
 
-const char* const kLaneNames[kLaneCount] = {"Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses", "Grace"};
+const char* const kLaneNames[kLaneCount] = {"Pitch",  "Mode",   "Division", "Order",    "Chord",
+                                            "Sample", "Pulses", "Grace",    "Transpose"};
 const char* const kLaneAbout[kLaneCount] = {
     "Moves the notes up or down",           "Each step's note mode",
     "Step length, a cycle at a time",       "Note order: SEQ, scales, arps",
     "The chord each step plays",            "The sound each step plays (Mono output)",
     "Pulses, a cycle at a time",            "Grace notes into the note (Advance Pulse: every Nth note)",
+    "Up or down a 4th, a 5th or an octave",
 };
 
 struct LaneRef
@@ -1234,6 +1265,7 @@ struct Config
     int voicing = -1, pitchLanes = -1, held = -1; // the harmony settings
     int fill = -1;
     int buttons = -1; // face buttons: 0 by position, 1 by label
+    int heatHarmony = -1;
     std::string project;
     int roles[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int scope = -1;
@@ -1374,6 +1406,8 @@ Config readConfigFrom(std::istream& in)
             l >> c.fill;
         else if (k == "facelabels") // not "buttons": 0.1.29 saved the Nova swapped
             l >> c.buttons;
+        else if (k == "heatharmony")
+            l >> c.heatHarmony;
         else if (k == "project")
             c.project = restOf(l);
         else if (k == "moves")
@@ -1799,6 +1833,7 @@ void Ui::saveState()
         c << "clock " << (P().clockOut() ? 1 : 0) << "\n";
         c << "perform " << fillAmount << "\n";
         c << "facelabels " << swapFace << "\n";
+        c << "heatharmony " << (E().getHeatHarmony() ? 1 : 0) << "\n";
         c << "project " << project << "\n";
     }
     library::autosave(); // sets/current.eus and current.scn, as the Tracker's
@@ -1822,6 +1857,8 @@ void Ui::loadState()
         fillAmount = cfg.fill;
     if (cfg.buttons == 0 || cfg.buttons == 1)
         swapFace = cfg.buttons;
+    if (cfg.heatHarmony == 0 || cfg.heatHarmony == 1)
+        E().setHeatHarmony(cfg.heatHarmony != 0);
     project = cfg.project;
 
     loadDemoDefaults(E());
@@ -2639,7 +2676,8 @@ const MixField kMixFields[] = {
 };
 
 const char* const kBlobNames[] = {"sound", "sample", "modA", "modB", "modC", "modD", "shift",
-                                  "lanemode", "lanediv", "laneorder", "lanechord", "lanesample", "lanepulses", "lanegrace"};
+                                  "lanemode", "lanediv", "laneorder", "lanechord", "lanesample", "lanepulses", "lanegrace",
+                                  "lanetranspose"};
 static_assert(sizeof(kBlobNames) / sizeof(kBlobNames[0]) == mfLaneLast - mfSound + 1, "a name for each");
 struct MoveFieldInfo
 {
@@ -2663,7 +2701,7 @@ const MoveFieldInfo kMoveFieldInfo[kMoveFields] = {
     {"transpose", true, -kMaxTranspose, kMaxTranspose},
     {"chord", false, 0, static_cast<int>(ChordType::count) - 1},
     {"chord%", true, 0, 100},
-    {"spread", true, 0, kMaxSpread},
+    {"spread", true, 0, kSpreadCount - 1},
     {"voicelead", false, 0, 1},
     {"swing", true, 0, 7},
     {"layback", true, 0, 7},
