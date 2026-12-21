@@ -28,6 +28,14 @@ trademarks of Polyend Sp. z o.o.
 
 EUCLID Pocket is not affiliated with or endorsed by Mutable Instruments.
 
+* **Data from other products, inside Plaits**: the Six-op FM models' three
+  patch banks are DX7 patches Emilie Gillet chose, many from Yamaha's DX7
+  factory cartridges (ROM1A-ROM4B) and from community banks; the Speech
+  model's word list is LPC-10 speech "extracted from various TI ROMs"
+  (Texas Instruments). These are as in Mutable Instruments' own firmware.
+  Yamaha and Texas Instruments are trademarks of their owners; EUCLID Pocket
+  is not affiliated with or endorsed by either.
+
 ## TinySoundFont (`external/tsf.h`)
 * **Copyright**: Copyright (C) 2017-2025 Bernhard Schelling; based on SFZero, Copyright (C) 2012 Steve Folta
 * **License**: MIT (statement in the file)
