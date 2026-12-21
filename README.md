@@ -236,7 +236,12 @@ quick tap stays on a moment, waiting for the second). Already holding one,
 say Freeze slid toward the next notes: tap **B** and it sticks just as it
 is. Hold the button again to change it with the D-pad as usual (it stays
 stuck when you let go); tap it once to turn it off. Launching a scene or
-Home lets go of everything stuck, as does stopping.
+Home lets go of everything stuck, as does stopping. Saving a scene (A + B) with Fill, Modes,
+Chords, Double time, Spread or Transpose on bakes them in: the scene keeps
+them as its channels' own settings (Mode, Chord, Division, Transpose,
+pulses), so it plays that way with nothing stuck. Heat and Freeze aren't
+saved. (Double time leaves a channel already at 1/32 as it is: there's no
+faster division; triplets likewise from 1/4 and 1/16T.)
 
 **Stack** (hold L2): make several changes and they wait, then land on the
 same beat when you let go of L2 (at the next launch point): start a

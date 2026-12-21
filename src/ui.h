@@ -109,6 +109,11 @@ class Canvas
     virtual int textWidth(const char* s, int size, Weight w = Weight::regular) = 0;
 };
 
+namespace euclid
+{
+class Engine;
+}
+
 // What a performance key (X, Y, Z) can do.
 enum PerformAct
 {
@@ -429,6 +434,10 @@ class Ui
     uint8_t performMask() const;
     std::string performText(int a) const;
     bool performingAny() const;
+    // The performance keys on (but Heat and Freeze) as settings of e's
+    // channels; what was baked, for the message ("" if nothing).
+    std::string bakePerformance(euclid::Engine& e) const;
+    bool bakeable() const;
   public:
     void setPerformAction(int key, int action);
     int performAction(int key) const { return key >= 0 && key < 3 ? performAct[key] : 0; }

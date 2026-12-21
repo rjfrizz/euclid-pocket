@@ -2217,13 +2217,17 @@ void Ui::scene(int s, bool save)
     if (save)
     {
         library::setScenePocket(s, soundText());
-        if (!library::saveScene(s))
+        std::string baked;
+        const bool bake = bakeable();
+        if (!library::saveScene(s, false, bake ? std::function<void(Engine&)>([&](Engine& e) { baked = bakePerformance(e); })
+                                               : std::function<void(Engine&)>()))
         {
             say(std::string("Couldn't save scene ") + letter);
             return;
         }
         savePocketIfMissing(false);
-        say(std::string("Scene ") + letter + " saved" + (slot ? " into set " + std::to_string(slot) : ""));
+        say(std::string("Scene ") + letter + " saved" + (slot ? " into set " + std::to_string(slot) : "") +
+            (baked.empty() ? "" : ", with " + baked + " in it"));
     }
     else if (sceneScope != 0 && scopeMask() == 0)
         say(std::string("No channel is ") + kScopeNames[sceneScope] + ": give channels a Role (Settings)");
@@ -5207,6 +5211,97 @@ bool Ui::performDir(Button b, bool repeat)
 }
 
 // What an action is doing now, for the header ("" when it isn't).
+bool Ui::bakeable() const
+{
+    for (int a : {kActFill, kActModes, kActChords, kActSpeed, kActSpread, kActTranspose})
+        if (actionOn(a) && actionActive(a))
+            return true;
+    return false;
+}
+
+std::string Ui::bakePerformance(Engine& e) const
+{
+    std::vector<std::string> what;
+    const uint8_t mask = performMask();
+    const int8_t mode = actionOn(kActModes) ? E().getModeOverride() : -1;
+    const int8_t chord = actionOn(kActChords) ? E().getChordOverride() : -1;
+    const int8_t spread = actionOn(kActSpread) || actionOn(kActChords) ? E().getChordSpreadOverride() : -1;
+    const uint8_t speed = actionOn(kActSpeed) ? E().getSpeedOverride() : 0;
+    const int transpose = actionOn(kActTranspose) ? E().getTransposeOverride() : 0;
+    const int boost = actionOn(kActFill) ? E().getPulseBoost() : 0;
+    const int lift = actionOn(kActFill) ? E().getRangeLift() : 0;
+    bool speedMissed = false;
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        Rhythm r = e.getRhythm(ch);
+        Expression x = e.getExpression(ch);
+        // Fill: every channel, as it plays.
+        if (boost > 0)
+            r.pulses = static_cast<uint8_t>(r.pulses + boost > r.steps ? r.steps : r.pulses + boost);
+        if (lift > 0)
+            x.range = static_cast<uint8_t>(x.range + lift > 8 ? 8 : x.range + lift);
+        if (mask & (1u << ch))
+        {
+            const bool ownKey = (r.mode == NoteMode::seq ? x.seqKeyMode : x.keyMode) == KeyMode::own;
+            if (mode >= 0 && !ownKey)
+                r.mode = static_cast<NoteMode>(mode);
+            if (chord >= 0 && !ownKey)
+            {
+                x.chord = static_cast<ChordType>(chord);
+                x.chordChance = 100;
+            }
+            if (spread >= 0 && !ownKey)
+                x.chordSpread = static_cast<uint8_t>(spread);
+            if (transpose)
+                x.transpose = static_cast<int8_t>(x.transpose + transpose);
+            if (speed != Engine::kSpeedOff)
+            {
+                // The division whose steps are as long as the sped-up ones.
+                const uint32_t len = divisionToMicroSteps(r.division);
+                uint32_t want = len;
+                switch (speed)
+                {
+                    case Engine::kSpeedDouble: want = len / 2; break;
+                    case Engine::kSpeedHalf: want = len * 2; break;
+                    case Engine::kSpeedQuadruple: want = len / 4; break;
+                    case Engine::kSpeedTriplets: want = len * 2 / 3; break;
+                    default: break;
+                }
+                bool found = false;
+                for (int d = 0; d < static_cast<int>(Division::count); d++)
+                    if (divisionToMicroSteps(static_cast<Division>(d)) == want)
+                    {
+                        r.division = static_cast<Division>(d);
+                        found = true;
+                    }
+                speedMissed = speedMissed || !found;
+            }
+        }
+        e.setRhythm(ch, r);
+        e.setExpression(ch, x);
+    }
+    if (boost > 0 || lift > 0)
+        what.push_back("the fill");
+    if (mode >= 0)
+        what.push_back(noteModeName(static_cast<NoteMode>(mode)));
+    if (chord >= 0)
+        what.push_back(chordTypeName(static_cast<ChordType>(chord)) + std::string(" chords"));
+    if (spread >= 0)
+        what.push_back(std::string(chordSpreadName(static_cast<uint8_t>(spread))) + " spread");
+    if (speed != Engine::kSpeedOff)
+    {
+        const char* const names[] = {"", "Double time", "Half time", "Four times", "Triplets"};
+        what.push_back(std::string(speed < 5 ? names[speed] : "the speed") +
+                       (speedMissed ? " (not where there's no such division)" : ""));
+    }
+    if (transpose)
+        what.push_back((transpose > 0 ? "+" : "") + std::to_string(transpose) + " semitones");
+    std::string s;
+    for (size_t i = 0; i < what.size(); i++)
+        s += (i ? (i + 1 == what.size() ? " and " : ", ") : "") + what[i];
+    return s;
+}
+
 std::string Ui::performText(int a) const
 {
     char m[48];

@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <functional>
 #include <string>
 
 namespace euclid
@@ -50,7 +51,10 @@ std::string slotPath(int slot, const char* extension); // ".eus", ".scn", ".pock
 int currentSlot();      // the slot the working state came from or went to, 0 if none
 bool editedSinceSlot(); // changed since that save or load
 
-bool saveScene(int scene, bool withProgression = false); // 0-3
+// bake, if given, changes a copy of what's playing before it's saved (the
+// stuck performance keys, as the channels' own settings).
+bool saveScene(int scene, bool withProgression = false,
+               const std::function<void(euclid::Engine&)>& bake = nullptr); // 0-3
 bool recallScene(int scene); // false if it's empty
 // A scene for some channels only (bit per channel; the rest play on as
 // they are): their part of it lands at the launch point. Home still brings

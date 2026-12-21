@@ -430,11 +430,22 @@ bool slotExists(int slot)
 int currentSlot() { return slotOfState; }
 bool editedSinceSlot() { return E().getChangeCount() != changeAtSlot; }
 
-bool saveScene(int s, bool withProgression)
+bool saveScene(int s, bool withProgression, const std::function<void(Engine&)>& bake)
 {
     if (s < 0 || s >= kScenes)
         return false;
-    const size_t n = serializeSet(E(), 0, sceneImage[s], sizeof(sceneImage[s]), withProgression);
+    size_t n = serializeSet(E(), 0, sceneImage[s], sizeof(sceneImage[s]), withProgression);
+    if (n > 0 && bake)
+    {
+        // Through the engine that plays nothing: changed there, saved from it.
+        Engine& e = scratch();
+        if (deserializeSet(e, sceneImage[s], n))
+        {
+            bake(e);
+            e.commitAll();
+            n = serializeSet(e, 0, sceneImage[s], sizeof(sceneImage[s]), withProgression);
+        }
+    }
     sceneLength[s] = static_cast<uint16_t>(n);
     if (n > 0)
         saveIntoSlot();
