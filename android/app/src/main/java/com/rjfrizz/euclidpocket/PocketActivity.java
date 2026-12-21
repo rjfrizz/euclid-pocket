@@ -66,10 +66,22 @@ public class PocketActivity extends SDLActivity {
         }
     }
 
+    // Quitting (Select + Start; SDL finishes the activity when the native
+    // code returns): out of the recent apps too.
+    @Override
+    public void finish() {
+        finishAndRemoveTask();
+    }
+
     @Override
     protected void onDestroy() {
         closeOpen();
+        final boolean quitting = isFinishing();
         super.onDestroy();
+        // And the process ends, so opening it again starts afresh (the
+        // native code's state, the SoundFonts and samples read again).
+        if (quitting)
+            main.postDelayed(() -> System.exit(0), 200);
     }
 
     private static MidiManager midi() {
