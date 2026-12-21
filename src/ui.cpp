@@ -1015,11 +1015,19 @@ int stripOf(int ch)
     return x.output == ChannelOutput::sampler ? Sound::kParts + ch : x.midiChannel - 1;
 }
 
+// A row's move field (Moves, below), for holding its edits in a stack.
+int fxRowField(int Sound::Fx::*m);
+int mixRowField(int Sound::Mix::*m);
+int synthRowField(int param);
+
 #define MIX_ROW(label, field, lo, hi, coarse, fmt, shown)                         \
     Row                                                                           \
     {                                                                             \
-        label, [](Ui& u) { return P().sound().mix(stripOf(u.selectedChannel())).field; }, \
+        label, [](Ui& u) { return u.stackValue(u.selectedChannel(), mixRowField(&Sound::Mix::field), \
+                                               P().sound().mix(stripOf(u.selectedChannel())).field); }, \
             [](Ui& u, int v) {                                                    \
+                if (u.stackSet(u.selectedChannel(), mixRowField(&Sound::Mix::field), v)) \
+                    return;                                                       \
                 const int s = stripOf(u.selectedChannel());                      \
                 P().lock();                                                       \
                 P().sound().mix(s).field = v;                                     \
@@ -1056,8 +1064,10 @@ const int kMixCc[kMixRowCount] = {7, 10, 74, 71, 91, 93, -1, -1};
 #define FX_ROW(label, field, lo, hi, coarse, fmt)                                  \
     Row                                                                           \
     {                                                                             \
-        label, [](Ui&) { return P().sound().fx().field; },                        \
-            [](Ui&, int v) {                                                      \
+        label, [](Ui& u) { return u.stackValue(0, fxRowField(&Sound::Fx::field), P().sound().fx().field); }, \
+            [](Ui& u, int v) {                                                    \
+                if (u.stackSet(0, fxRowField(&Sound::Fx::field), v))              \
+                    return;                                                       \
                 P().lock();                                                       \
                 P().sound().fx().field = v;                                       \
                 P().unlock();                                                     \
@@ -2600,6 +2610,7 @@ void Ui::stackBegin()
     stackProgStart = -1;
     stackProgTrimmed = stackProgOff = false;
     stackLanding.clear();
+    stackPend.clear();
     for (int ch = 0; ch < kChannels; ch++)
     {
         stackBefore[ch].assign(kMoveFieldIds, 0);
@@ -2626,7 +2637,7 @@ void Ui::stackEnd()
     bool mutes = false;
     for (int8_t m : stackMute)
         mutes = mutes || m >= 0;
-    if (!E().hasAnyStagedChange() && stackActions.empty() && !mutes)
+    if (!E().hasAnyStagedChange() && stackActions.empty() && !mutes && stackPend.empty())
     {
         // Nothing stacked: a tap, so the previous page (as L2 always did).
         if (!stackUsed && !held[static_cast<int>(Button::a)])
@@ -2639,6 +2650,13 @@ void Ui::stackEnd()
     stacking = true; // for the summary's mutes
     const std::string what = stackSummary();
     stacking = false;
+    // The Pocket's settings held back: they land with the rest.
+    for (const auto& e : stackPend)
+    {
+        const int ch = e.second.first, f = e.first.second, v = e.second.second;
+        stackLanding.push_back([this, ch, f, v] { setMoveField(ch, f, v); });
+    }
+    stackPend.clear();
     // When it lands: the moves in it come back their bars after that.
     if (P().isPlaying())
     {
@@ -2718,10 +2736,16 @@ bool Ui::inStack(int ch) const
 std::string Ui::stackSummary() const
 {
     std::string s, chans, mutes, unmutes;
+    bool fx = false, strips[Sound::kStrips] = {};
+    for (const auto& e : stackPend)
+        if (e.first.first < 0)
+            fx = true;
+        else if (e.first.first < Sound::kStrips)
+            strips[e.first.first] = true;
     for (int ch = 0; ch < kChannels; ch++)
     {
         const std::string n = " " + std::to_string(ch + 1);
-        if (E().hasStagedChange(ch))
+        if (E().hasStagedChange(ch) || strips[stripOf(ch)])
             chans += n;
         if (stackMute[ch] == 1)
             mutes += n;
@@ -2742,8 +2766,12 @@ std::string Ui::stackSummary() const
         add("unmute" + unmutes);
     for (const auto& a : stackActions)
         add(a.first);
+    if (fx)
+        add("effects");
     return s;
 }
+
+
 
 //------------------------------------------------------------------------------
 // Moves
@@ -2829,6 +2857,46 @@ const MixField kMixFields[] = {
     {"reverb", &Sound::Mix::reverb, 0, 127},   {"delay", &Sound::Mix::delay, 0, 127},
     {"clouds", &Sound::Mix::clouds, 0, 127},
 };
+
+int Ui::stackValue(int ch, int f, int live) const
+{
+    if (!stacking || stackPend.empty())
+        return live;
+    const auto it = stackPend.find({isFxField(f) ? -1 : stripOf(ch), f});
+    return it == stackPend.end() ? live : it->second.second;
+}
+
+bool Ui::stackSet(int ch, int f, int v)
+{
+    // Only the effects wait: sounds, the mixer and the Synth page change at
+    // once while L2 is held, so you hear what you pick.
+    if (!stacking || !isFxField(f))
+        return false;
+    stackUsed = true;
+    stackPend[{isFxField(f) ? -1 : stripOf(ch), f}] = {ch, v};
+    return true;
+}
+
+namespace
+{
+int fxRowField(int Sound::Fx::*m)
+{
+    for (int i = 0; i < kFxFieldCount; i++)
+        if (kFxFields[i].m == m)
+            return mfFx + i;
+    return -1;
+}
+
+int mixRowField(int Sound::Mix::*m)
+{
+    for (int i = 0; i < static_cast<int>(sizeof(kMixFields) / sizeof(kMixFields[0])); i++)
+        if (kMixFields[i].m == m)
+            return mfVolume + i;
+    return -1;
+}
+
+int synthRowField(int param) { return mfSynth + param; }
+} // namespace
 
 const char* const kBlobNames[] = {"sound", "sample", "modA", "modB", "modC", "modD", "shift",
                                   "lanemode", "lanediv", "laneorder", "lanechord", "lanesample", "lanepulses", "lanegrace",
@@ -2966,15 +3034,15 @@ int Ui::moveField(int ch, int f) const
     {
         Sound& snd = P().sound();
         if (isFxField(f))
-            return snd.fx().*kFxFields[f - mfFx].m;
+            return stackValue(ch, f, snd.fx().*kFxFields[f - mfFx].m);
         if (f < mfSound)
-            return snd.mix(stripOf(ch)).*kMixFields[f - mfVolume].m;
+            return stackValue(ch, f, snd.mix(stripOf(ch)).*kMixFields[f - mfVolume].m);
         if (f == mfSample)
             return E().getExpression(ch).instrument;
         if (isSynthField(f))
         {
             const synth::Patch* patch = snd.stripPatch(stripOf(ch));
-            return patch ? patch->v[f - mfSynth] : kNoValue;
+            return patch ? stackValue(ch, f, patch->v[f - mfSynth]) : kNoValue;
         }
         return 0; // kept whole: moveBlob
     }
@@ -4137,7 +4205,7 @@ void Ui::synthAdjust(int delta, bool coarse)
         clampSynthCursor(patch);
         const int param = synthLayout(patch).columns[synthCol].params[synthRow];
         const synth::ParamInfo& info = synth::paramInfo(param);
-        int v = patch->v[param] + delta * (coarse ? info.coarse : 1);
+        int v = stackValue(channel, synthRowField(param), patch->v[param]) + delta * (coarse ? info.coarse : 1);
         v = v < info.lo ? info.lo : (v > info.hi ? info.hi : v);
         if (param == synth::kEngine && v != patch->v[param])
             P().sound().stopPatch(stripOf(channel)); // its notes from the old engine, silenced
@@ -6221,7 +6289,7 @@ void Ui::drawSynth(Canvas& c)
         for (int i = 0; i < sc.count; i++)
         {
             const int param = sc.params[i];
-            synth::formatParam(param, patch->v[param], buf, sizeof(buf));
+            synth::formatParam(param, stackValue(channel, synthRowField(param), patch->v[param]), buf, sizeof(buf));
             // Env 1 shapes the level, Env 2 the filter and FM.
             const synth::ParamInfo& info = synth::paramInfo(param);
             int top = kPanelY + 52 + i * kPanelLine;

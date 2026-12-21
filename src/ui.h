@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string>
 #include <functional>
+#include <map>
 #include <vector>
 
 namespace synth
@@ -274,6 +275,14 @@ class Ui
     std::vector<int> stackBefore[8];         // by field id
     std::vector<std::string> stackBlobs[8];  // the kept-whole fields
     std::vector<std::function<void()>> stackLanding; // a move's Pocket changes, for its launch point
+    // The Pocket's settings (effects, mixer strips, synth) edited while L2
+    // is held: shown, but kept here until the stack lands. Key: strip (-1
+    // for the effects) and move field; value: a channel of it and the value.
+    std::map<std::pair<int, int>, std::pair<int, int>> stackPend;
+  public:
+    int stackValue(int ch, int f, int live) const; // the pending value, else live
+    bool stackSet(int ch, int f, int v);           // L2 held: pended (true)
+  private:
     uint8_t stackRoot = 0, stackScale = 0;
     int16_t stackProgStart = -1;  // the stack's progression, for its move
     bool stackProgTrimmed = false, stackProgOff = false;

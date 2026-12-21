@@ -245,8 +245,10 @@ dyads, mute the bed (B, or Select + B for a role), change pulses (B + the
 D-pad), the key, any channel setting. The footer lists what's stacked, and
 the channels in it have amber numbers; a rhythm change previews in its
 strip. Let go without changing anything and L2 is a page back, as ever.
-Sounds, the mixer and the Synth page change at once while you hold L2 (so
-you hear what you pick), and they're kept with the stack's move; scenes,
+The effects (Clouds, the reverb and the delay, on the Mixer page) wait and
+land with the rest. Sounds, the mixer strips and the Synth page change at
+once while you hold L2 (so you hear what you pick), and they're kept with
+the stack's move; scenes,
 sets and projects launch on their own (let go of L2 first). Fill, Freeze and
 Heat are played live, so they aren't stacked.
 
