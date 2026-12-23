@@ -203,7 +203,7 @@ taken as) at the bottom of the screen, for checking the mapping.
 | Select + L1 / R1 | Tab + Q / E | while Select is held, which channels Select + B acts on: All, Bed, Bass, Melody, Drums, Bed + Melody (back to All when Select is let go) |
 | Select + B | Tab + X | mute the scope's channels, or bring them back, at the launch point (Bed + Melody: Drop, the groove alone). With no role picked, it first brings back a role the last Select + B took out |
 | Start | Return | play / stop |
-| Select + Start | Tab + Return | quit (saves) |
+| Select + Start | Tab + Return | quit (saves); either order, or Settings' **Quit** row |
 | Select (tap) | Tab | **help**: every shortcut on one screen (any button closes it) |
 
 **Assignable X, Y and Z** (Settings, right column: X button, Y button, Z

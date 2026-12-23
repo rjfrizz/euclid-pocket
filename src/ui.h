@@ -145,6 +145,7 @@ class Ui
     void draw(Canvas& c);
 
     bool quitRequested() const { return quit; }
+    void requestQuit() { quit = true; }
 
     // The last raw key or button event, for the button test (Select + Y).
     // What it's taken as starts as none, so an event that isn't a button

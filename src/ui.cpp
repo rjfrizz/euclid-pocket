@@ -603,6 +603,10 @@ const Row kGlobalRows[] = {
              copyText(o, n, "A + right");
      },
      0, 0, 1, [](Ui& u) { return u.projectName().empty() ? 1 : 2; }, true},
+    // The other way to quit (Select + Start): saves, then closes the app.
+    {"Quit", [](Ui&) { return 0; }, [](Ui& u, int v) { if (v == 1) u.requestQuit(); },
+     [](Ui&, int v, char* o, size_t n) { copyText(o, n, v == 1 ? "Save and quit" : "A + right"); }, 0, 1, 1, nullptr,
+     true},
 };
 
 constexpr int kChannelRowCount = sizeof(kChannelRows) / sizeof(kChannelRows[0]);
@@ -4007,6 +4011,12 @@ void Ui::press(Button b)
             newProject();
         else
             openProject(projects[v]);
+        return;
+    }
+    // Start, then Select (the other order from Select + Start): quits too.
+    if (b == Button::select && held[static_cast<int>(Button::start)] && now - heldMs[static_cast<int>(Button::start)] < 2000)
+    {
+        quit = true;
         return;
     }
     if (b == Button::select)
