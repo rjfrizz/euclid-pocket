@@ -102,12 +102,26 @@ void fmtOnOff(Ui&, int v, char* o, size_t n) { copyText(o, n, v ? "On" : "Off");
 // The Mode row's choices: every mode, then the scale patterns (Scale in
 // 3s, 4s, 5s, Arp 4ths, 5ths) coming down, which are the pattern with Order
 // set to Back. Picking a pattern going up sets Order back to Fwd.
-constexpr int kModePatterns = static_cast<int>(NoteMode::count) - static_cast<int>(NoteMode::scale3s);
-constexpr int kModeChoices = static_cast<int>(NoteMode::count) + kModePatterns;
+// The scale patterns, in order (Walking bass, among them in the list, isn't one).
+const std::vector<NoteMode>& modePatterns()
+{
+    static const std::vector<NoteMode> v = [] {
+        std::vector<NoteMode> out;
+        for (int m = 0; m < static_cast<int>(NoteMode::count); m++)
+            if (isScalePattern(static_cast<NoteMode>(m)))
+                out.push_back(static_cast<NoteMode>(m));
+        return out;
+    }();
+    return v;
+}
+const int kModePatterns = static_cast<int>(modePatterns().size());
+const int kModeChoices = static_cast<int>(NoteMode::count) + kModePatterns;
 int modeChoice(const Rhythm& r)
 {
     if (isScalePattern(r.mode) && r.direction == NoteDirection::backward)
-        return static_cast<int>(NoteMode::count) + static_cast<int>(r.mode) - static_cast<int>(NoteMode::scale3s);
+        for (int i = 0; i < kModePatterns; i++)
+            if (modePatterns()[i] == r.mode)
+                return static_cast<int>(NoteMode::count) + i;
     return static_cast<int>(r.mode);
 }
 void setModeChoice(int ch, int v)
@@ -115,7 +129,7 @@ void setModeChoice(int ch, int v)
     const int count = static_cast<int>(NoteMode::count);
     if (v >= count)
     {
-        E().setMode(ch, static_cast<NoteMode>(static_cast<int>(NoteMode::scale3s) + v - count));
+        E().setMode(ch, modePatterns()[(v - count) % kModePatterns]);
         E().setDirection(ch, NoteDirection::backward);
         return;
     }
@@ -128,7 +142,7 @@ void modeChoiceName(int v, char* o, size_t n)
 {
     const int count = static_cast<int>(NoteMode::count);
     if (v >= count)
-        snprintf(o, n, "%s down", noteModeName(static_cast<NoteMode>(static_cast<int>(NoteMode::scale3s) + v - count)));
+        snprintf(o, n, "%s down", noteModeName(modePatterns()[(v - count) % kModePatterns]));
     else
         copyText(o, n, noteModeName(static_cast<NoteMode>(v)));
 }
@@ -4919,12 +4933,14 @@ namespace
 // What the assignable keys pick from, in the D-pad's order.
 const NoteMode kPerformModes[] = {NoteMode::arpUp,   NoteMode::arpUpDown, NoteMode::scaleUp, NoteMode::scaleUpDown,
                                   NoteMode::scale3s, NoteMode::scale4s,   NoteMode::scale5s, NoteMode::arp4ths,
-                                  NoteMode::arp5ths, NoteMode::walk,      NoteMode::random,  NoteMode::walkBass};
+                                  NoteMode::arp5ths, NoteMode::digital1235, NoteMode::broken3rds, NoteMode::triadsUp,
+                                  NoteMode::seventhsUp, NoteMode::upper3579, NoteMode::triadPairs, NoteMode::quartalCells,
+                                  NoteMode::walk,      NoteMode::random,  NoteMode::walkBass};
 const ChordType kPerformChords[] = {ChordType::triad,   ChordType::seventh,  ChordType::ninth,     ChordType::eleventh,
                                     ChordType::thirteenth, ChordType::sixNine, ChordType::shell,  ChordType::rootless,
                                     ChordType::altered, ChordType::sus2,     ChordType::sus4,      ChordType::power,
                                     ChordType::quartal, ChordType::dyad3,    ChordType::dyad4,     ChordType::dyad9,
-                                    ChordType::dyad11};
+                                    ChordType::dyad6, ChordType::dyad10, ChordType::dyad11};
 const int8_t kPerformSpeeds[] = {Engine::kSpeedDouble, Engine::kSpeedHalf, Engine::kSpeedQuadruple, Engine::kSpeedTriplets};
 const char* const kPerformSpeedNames[] = {"Double time", "Half time", "Four times", "Triplets"};
 const int8_t kPerformTransposes[] = {5, 7, 12, -5, -7, -12};

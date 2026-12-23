@@ -212,7 +212,7 @@ Fill, Freeze, Heat (the defaults) or:
 - **Modes**: every channel but the drums (Role) in one mode, each starting
   from the note nearest its last; left / right picks it (Arp up, Arp
   up-down, Scale up, Scale up-down, Scale in 3s / 4s / 5s, Arp 4ths / 5ths,
-  Walk, Random, Walking bass). Channels keeping their own key play on.
+  the jazz patterns, Walk, Random, Walking bass). Channels keeping their own key play on.
 - **Chords**: every single note a chord; left / right picks it (Triad, 7th,
   9th, 11th, 13th, 6/9, Shell, Rootless, Altered, Sus2, Sus4, Power,
   Quartal, the dyads), up / down inverts it.
@@ -303,9 +303,16 @@ Random, Walk, Scale up, Scale up-down, Arp up, Arp up-down, and the scale
 patterns: **Scale in 3s, 4s, 5s** (groups of notes up the scale, each group
 a step higher: C D E, D E F, E F G...) and **Arp 4ths, Arp 5ths** (the scale
 stacked in fourths or fifths across the range: C F B E..., C G D A...).
-**Order** turns them round: Back comes down (E D C, D C B...), Ping-pong
+Then modern jazz patterns, each a cell played on every step up the scale:
+**Digital 1235** (C D E G, D E F A...), **Broken 3rds** (C E, D F, E G...),
+**Triads up** (C E G, D F A...), **7ths up** (C E G B, D F A C...),
+**3-5-7-9** (the upper structure: E G B D, F A C E...), **Triad pairs**
+(the triads on 1 and 2 in turn, C E G D F A, then an octave up) and
+**Quartal cells** (three notes in 4ths: C F B, D G C...). They follow the
+channel's scale, so pick it to colour them: Dorian, Lydian, the bebop or
+altered scales. **Order** turns them round: Back comes down (E D C, D C B...), Ping-pong
 goes up and back down. The Mode row also lists them coming down, after the
-other modes (**Scale in 3s down**... **Arp 5ths down**): each is the
+other modes (**Scale in 3s down**... **Quartal cells down**): each is the
 pattern with Order set to Back, and picking one going up sets Order back to
 Fwd. Range sets how far they climb.
 
@@ -318,7 +325,8 @@ like a jazz bass; Octave and Range keep it low.
 
 **Chord** (a channel's settings, and the Chord lane): Single, Triad, 7th,
 9th, Sus2, Sus4, Power, Quartal, and the two-note dyads: **Dyad 3rd, 4th,
-9th, 11th**, the note and one more that many steps up the scale, so the
+9th, 11th**, and (after the jazz chords) **6th** and **10th** (a 3rd an
+octave up), the note and one more that many steps up the scale, so the
 interval follows the key (a major third on C in C major, a minor one on D).
 Then the jazz chords: **11th**, **13th** (1 3 5 7 9 13), **6/9**, **Shell**
 (1 3 7), **Rootless** (3 5 7 9, the note played left out: a pianist's left
