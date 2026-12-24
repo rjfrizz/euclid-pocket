@@ -95,6 +95,12 @@ A part's **Out** (Mixer page) sends its notes, CCs and pitch bend **Here**
   the devices found join the list. Android can only connect *to* Bluetooth
   MIDI devices (synths, keyboards, adapters like CME WIDI), not be one.
 
+The MIDI out list marks each device **USB** or **BT** (Bluetooth). A
+Bluetooth device shows "(connecting)" until its link is actually up; if it
+never comes up (pairing refused, out of range) the app gives up after 20
+seconds, and a device that's unplugged or drops its link turns MIDI out
+off, saying so, rather than still looking connected.
+
 **Clock out** adds MIDI clock (24 a beat), start and stop. MIDI goes out
 from its own thread, each message at its own time rather than in a burst
 with each audio block, so the clock's pulses stay evenly spaced (a

@@ -1,5 +1,7 @@
 #include "midi.h"
 
+#include <map>
+
 #include <atomic>
 #include <mutex>
 #include <time.h>
@@ -107,6 +109,10 @@ bool MidiOut::send(const uint8_t* bytes, int count, uint64_t atNs)
     return p && MIDISend(state->port, state->dest, list) == noErr;
 }
 
+std::string MidiOut::kind(const std::string&) const { return ""; }
+std::string MidiOut::linkStatus() { return ""; }
+std::string MidiOut::takeLost() { return ""; }
+
 #elif defined(__ANDROID__)
 //------------------------------------------------------------------------------
 // Android: the MIDI service (PocketActivity lists, scans and opens devices),
@@ -123,6 +129,8 @@ struct MidiOut::State
     AMidiDevice* device = nullptr;
     AMidiInputPort* port = nullptr;
     std::string name;
+    std::string lost;                          // why it went away (mutex)
+    std::map<std::string, std::string> kinds;  // from devices()
 };
 
 namespace
@@ -194,9 +202,53 @@ extern "C" JNIEXPORT void JNICALL Java_com_rjfrizz_euclidpocket_PocketActivity_n
     s.name = javaString(env, name);
 }
 
+// Called by PocketActivity when the open device goes away.
+extern "C" JNIEXPORT void JNICALL Java_com_rjfrizz_euclidpocket_PocketActivity_nativeMidiLost(JNIEnv* env, jclass,
+                                                                                               jstring why)
+{
+    MidiOut::State& s = androidState(MidiOut::get());
+    closePort(s);
+    std::lock_guard<std::mutex> g(s.mutex);
+    s.lost = javaString(env, why);
+}
+
+std::string MidiOut::kind(const std::string& name) const
+{
+    if (!state)
+        return "";
+    std::lock_guard<std::mutex> g(state->mutex);
+    const auto it = state->kinds.find(name);
+    return it == state->kinds.end() ? "" : it->second;
+}
+
+std::string MidiOut::takeLost()
+{
+    if (!state)
+        return "";
+    std::lock_guard<std::mutex> g(state->mutex);
+    std::string w;
+    w.swap(state->lost);
+    return w;
+}
+
+std::string MidiOut::linkStatus()
+{
+    if (!isOpen())
+        return "";
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    jclass c = env ? activityClass(env) : nullptr;
+    if (!c)
+        return "";
+    jmethodID m = env->GetStaticMethodID(c, "midiLinkState", "()I");
+    const int st = m ? env->CallStaticIntMethod(c, m) : 2;
+    env->DeleteLocalRef(c);
+    return st == 1 ? "connecting" : "";
+}
+
 std::vector<std::string> MidiOut::devices()
 {
     std::vector<std::string> out;
+    std::map<std::string, std::string> kinds;
     JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
     jclass c = env ? activityClass(env) : nullptr;
     if (!c)
@@ -209,12 +261,22 @@ std::vector<std::string> MidiOut::devices()
         for (jsize i = 0; i < n; i++)
         {
             jstring s = static_cast<jstring>(env->GetObjectArrayElement(names, i));
-            out.push_back(javaString(env, s));
+            const std::string e = javaString(env, s);
             env->DeleteLocalRef(s);
+            const size_t tab = e.find('\t');
+            const std::string name = tab == std::string::npos ? e : e.substr(tab + 1);
+            const char k = tab == std::string::npos ? 'V' : e[0];
+            kinds[name] = k == 'U' ? "USB" : k == 'B' ? "BT" : "";
+            out.push_back(name);
         }
         env->DeleteLocalRef(names);
     }
     env->DeleteLocalRef(c);
+    {
+        State& st = androidState(*this);
+        std::lock_guard<std::mutex> g(st.mutex);
+        st.kinds = kinds;
+    }
     return out;
 }
 
@@ -307,5 +369,8 @@ uint64_t MidiOut::nowNs()
     return static_cast<uint64_t>(t.tv_sec) * 1000000000ull + t.tv_nsec;
 }
 bool MidiOut::send(const uint8_t*, int, uint64_t) { return false; }
+std::string MidiOut::kind(const std::string&) const { return ""; }
+std::string MidiOut::linkStatus() { return ""; }
+std::string MidiOut::takeLost() { return ""; }
 
 #endif

@@ -477,6 +477,13 @@ class Ui
 
     // MIDI out: the devices to choose from, refreshed now and then.
     std::vector<std::string> midiList;
+    std::string midiLink;      // the open device's link ("connecting"), polled
+    uint32_t midiPolled = 0;   //   twice a second
+  public:
+    // A MIDI out choice as shown: its kind first ("USB", "BT"), and the
+    // open one's link while it's connecting.
+    std::string midiLabel(const std::string& name) const;
+  private:
     uint32_t midiListAt = 0;
 
     // Each modulator's recent values, for the graphs: 8 channels, 4 each.

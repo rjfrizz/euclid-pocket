@@ -3,6 +3,7 @@ package com.rjfrizz.euclidpocket;
 import android.Manifest;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanFilter;
@@ -51,6 +52,13 @@ public class PocketActivity extends SDLActivity {
     private static volatile boolean scanning;
 
     static native void nativeMidiOpened(MidiDevice device, String name);
+    // The open device went away (unplugged, the Bluetooth link dropped or
+    // never came up): why, to show.
+    static native void nativeMidiLost(String why);
+    private static String openName = "";
+    private static boolean watching;
+    // How long a Bluetooth device may take to connect before giving up.
+    private static final int CONNECT_MS = 20000;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -109,18 +117,83 @@ public class PocketActivity extends SDLActivity {
         return out;
     }
 
+    private static String kindOf(MidiDeviceInfo info) {
+        switch (info.getType()) {
+            case MidiDeviceInfo.TYPE_USB: return "U";
+            case MidiDeviceInfo.TYPE_BLUETOOTH: return "B";
+            default: return "V";
+        }
+    }
+
     // Called from native code: the MIDI devices, then the Bluetooth ones a
-    // scan found that aren't open yet.
+    // scan found that aren't open yet, each "kind<tab>name" (U: USB, B:
+    // Bluetooth, V: other). Bluetooth devices Android still lists aren't
+    // offered unless they're the open one: they come from a scan (a dead
+    // link can stay listed for a while).
     public static String[] midiDeviceNames() {
         List<String> names = new ArrayList<>();
-        for (MidiDeviceInfo info : outputs())
-            names.add(nameOf(info));
+        List<String> out = new ArrayList<>();
+        int openId = open == null ? -1 : open.getInfo().getId();
+        for (MidiDeviceInfo info : outputs()) {
+            if (info.getType() == MidiDeviceInfo.TYPE_BLUETOOTH && info.getId() != openId)
+                continue;
+            String n = nameOf(info);
+            if (names.contains(n))
+                continue;
+            names.add(n);
+            out.add(kindOf(info) + "\t" + n);
+        }
         synchronized (found) {
             for (String n : found.keySet())
-                if (!names.contains(n))
+                if (!names.contains(n)) {
                     names.add(n);
+                    out.add("B\t" + n);
+                }
         }
-        return names.toArray(new String[0]);
+        return out.toArray(new String[0]);
+    }
+
+    // Is the open device's Bluetooth link up? 0: nothing open, 1:
+    // connecting, 2: connected (or not Bluetooth).
+    @SuppressWarnings("deprecation")
+    public static int midiLinkState() {
+        MidiDevice d = open;
+        if (d == null)
+            return 0;
+        MidiDeviceInfo info = d.getInfo();
+        if (info.getType() != MidiDeviceInfo.TYPE_BLUETOOTH || self == null)
+            return 2;
+        BluetoothDevice bt = info.getProperties().getParcelable(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE);
+        BluetoothManager bm = (BluetoothManager) self.getSystemService(Context.BLUETOOTH_SERVICE);
+        if (bt == null || bm == null)
+            return 2;
+        try {
+            return bm.getConnectionState(bt, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED ? 2 : 1;
+        } catch (SecurityException e) {
+            return 2;
+        }
+    }
+
+    // Hears devices going away, so a dead one isn't shown as connected.
+    private static void watch(MidiManager m) {
+        if (watching)
+            return;
+        watching = true;
+        m.registerDeviceCallback(new MidiManager.DeviceCallback() {
+            @Override
+            public void onDeviceRemoved(MidiDeviceInfo info) {
+                if (open != null && open.getInfo().getId() == info.getId())
+                    lost(info.getType() == MidiDeviceInfo.TYPE_BLUETOOTH
+                            ? openName + ": Bluetooth disconnected"
+                            : openName + " unplugged");
+            }
+        }, main);
+    }
+
+    private static void lost(String why) {
+        closeOpen();
+        openName = "";
+        nativeMidiLost(why);
     }
 
     private static void closeOpen() {
@@ -140,11 +213,21 @@ public class PocketActivity extends SDLActivity {
         main.post(() -> {
             MidiManager m = midi();
             closeOpen();
+            openName = "";
             if (m == null)
                 return;
+            watch(m);
             MidiManager.OnDeviceOpenedListener done = device -> {
                 open = device;
+                openName = device == null ? "" : name;
                 nativeMidiOpened(device, device == null ? "" : name);
+                // Bluetooth: the device comes before its link; give up if
+                // the link isn't up in time (pairing refused, out of range).
+                if (device != null && device.getInfo().getType() == MidiDeviceInfo.TYPE_BLUETOOTH)
+                    main.postDelayed(() -> {
+                        if (open == device && midiLinkState() == 1)
+                            lost(name + ": Bluetooth didn't connect (pair it, then pick it again)");
+                    }, CONNECT_MS);
             };
             for (MidiDeviceInfo info : outputs())
                 if (nameOf(info).equals(name)) {

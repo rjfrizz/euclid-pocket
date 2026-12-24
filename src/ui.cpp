@@ -532,7 +532,10 @@ const Row kGlobalRows[] = {
      },
      [](Ui& u, int v, char* o, size_t n) {
          const auto& list = u.midiChoices();
-         copyText(o, n, v >= 0 && v < static_cast<int>(list.size()) ? list[v].c_str() : "?");
+         const bool device = v > 0 && v < static_cast<int>(list.size()) &&
+                             !(MidiOut::get().canScanBluetooth() && v == static_cast<int>(list.size()) - 1);
+         copyText(o, n, device ? u.midiLabel(list[v]).c_str()
+                               : v >= 0 && v < static_cast<int>(list.size()) ? list[v].c_str() : "?");
      },
      0, 0, 1, [](Ui& u) { return static_cast<int>(u.midiChoices().size()) - 1; }, true},
     {"Clock out", [](Ui&) { return P().clockOut() ? 1 : 0; }, [](Ui&, int v) { P().setClockOut(v != 0); },
@@ -1800,6 +1803,15 @@ std::string Ui::loadSampleFolder()
     P().sound().setSamples(std::move(found));
     P().unlock();
     return report;
+}
+
+std::string Ui::midiLabel(const std::string& name) const
+{
+    const std::string k = MidiOut::get().kind(name);
+    std::string s = k.empty() ? name : k + "  " + name;
+    if (!midiLink.empty() && name == MidiOut::get().current())
+        s += " (" + midiLink + ")";
+    return s;
 }
 
 const std::vector<std::string>& Ui::midiChoices()
@@ -4177,6 +4189,18 @@ void Ui::release(Button b)
 void Ui::update(uint32_t ms)
 {
     now = ms;
+    // MIDI out: the link's state, and a device that went away.
+    if (now - midiPolled >= 500)
+    {
+        midiPolled = now;
+        midiLink = MidiOut::get().linkStatus();
+        const std::string lost = MidiOut::get().takeLost();
+        if (!lost.empty())
+        {
+            tell(lost);
+            refreshMidi();
+        }
+    }
     // Stuck, then ended some other way (a scene, Stop): not stuck any more.
     for (int k = 0; k < 3; k++)
     {
@@ -6410,7 +6434,7 @@ void Ui::drawMixer(Canvas& c)
     // Where the MIDI goes, and the clock.
     const std::string dev = MidiOut::get().current();
     const uint32_t lost = MidiOut::get().dropped();
-    snprintf(buf, sizeof(buf), "MIDI: %s%s%s", dev.empty() ? "off" : dev.c_str(),
+    snprintf(buf, sizeof(buf), "MIDI: %s%s%s", dev.empty() ? "off" : midiLabel(dev).c_str(),
              !dev.empty() && P().clockOut() ? " + clock" : "",
              !dev.empty() && lost ? ("  (" + std::to_string(lost) + " lost: the link is full)").c_str()
              : !dev.empty() && P().midiCatchingUp() ? "  (catching up)" : "");

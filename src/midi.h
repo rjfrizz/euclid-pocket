@@ -27,6 +27,13 @@ class MidiOut
     void open(const std::string& name);
     std::string current() const;
     bool isOpen() const;
+    // What kind a device from devices() is: "USB", "BT" (Bluetooth) or "".
+    std::string kind(const std::string& name) const;
+    // The open device's link: "connecting" while a Bluetooth link isn't up
+    // yet, else "" (screen thread; asks the system, so not every frame).
+    std::string linkStatus();
+    // Why the open device went away, once ("" if it hasn't).
+    std::string takeLost();
 
     // Audio thread: one message, at a time on the monotonic clock (0: now).
     // False if it couldn't go (the device's queue full, or it's opening).
