@@ -1,13 +1,17 @@
 # EUCLID Pocket
 
-The EUCLID generative Euclidean sequencer, running on its own with built-in
-sounds, for an Android handheld (the Retroid Pocket Classic: 1240 x 1080, a
-D-pad, A B C / X Y Z, L1 L2 R1 R2). It's developed and run on a Mac too.
+A generative instrument you improvise with, for Android gaming handhelds.
+Eight Euclidean channels play into its own synths, samples and effects; you
+steer the rhythms, harmony and sound live from the buttons, and launch
+scenes and moves as it plays.
 
-The sequencing engine is the Tracker's: `euclidEngine` and `euclidSets` from
-[tracker-euclid](https://github.com/rjfrizz/tracker-euclid), compiled
-unchanged. Rhythms, chords, spread, progressions and set files are the same,
-so a Tracker set (`Sets/*.eus`) plays here.
+**Download:** [glitzyheart.itch.io/euclid-pocket](https://glitzyheart.itch.io/euclid-pocket)
+· **Watch the overview:** [youtube.com/watch?v=GHNjw2M4nuU](https://www.youtube.com/watch?v=GHNjw2M4nuU)
+
+It's made for the Retroid Pocket Classic (1240 x 1080, a D-pad, A B C /
+X Y Z, L1 L2 R1 R2) and plays on the Retroid Pocket Nova too (see Android,
+below). It isn't made for phones; the Mac build is for development (see
+Building on the Mac).
 
 ## Sound
 
@@ -16,7 +20,7 @@ so a Tracker set (`Sets/*.eus`) plays here.
   with several, a project's saved one, else the first by name). Each channel plays through its own *part* (channel
   1 is part 1, on MIDI channel 1), playing one preset, like a multitimbral
   GM module; a channel's **Sound** row picks it. (There's no Part setting:
-  sets from the Tracker that share parts get one each as they load.) Sampler-output channels
+  older sets whose channels shared a part get one each as they load.) Sampler-output channels
   ("Mono") pick a sound per channel instead, one note at a time; their list
   starts with the samples, then the synth's presets, then the SoundFont's,
   so a sample stays the same whatever SoundFont is loaded.
@@ -88,7 +92,7 @@ A part's **Out** (Mixer page) sends its notes, CCs and pitch bend **Here**
 (the built-in sound), to **MIDI**, or **Both**, on the part's MIDI channel
 (Part 1 = MIDI channel 1). Mono outputs always play here.
 **MIDI out** (Settings, right column) picks the device:
-- **Mac:** anything in Audio MIDI Setup (IAC, USB, Bluetooth MIDI connected
+- **Mac** (the development build): anything in Audio MIDI Setup (IAC, USB, Bluetooth MIDI connected
   there).
 - **Android:** USB MIDI devices, and Bluetooth MIDI: choose **Scan Bluetooth**
   (allow Bluetooth the first time, then scan again), wait a few seconds, and
@@ -126,8 +130,8 @@ volume and pan but before the reverb, delay and Haze. All are 24-bit,
 they run on 2 seconds after stop for the effects to ring out. Only the
 app's own sound is recorded, not what a MIDI device plays.
 
-No SoundFont comes with the app: it starts on the built-in synth, with
-`assets/sets/tracker-current.eus` copied into `sets/` on first run. For
+No SoundFont comes with the app: it starts on the built-in synth, with a
+starter set copied into `sets/` on first run. For
 piano or GM sounds, add a free SoundFont to `sounds/`, such as
 GeneralUser GS or a Salamander Grand Piano conversion. It loads when the app
 starts. With two or more in `sounds/`, a **SoundFont** row appears in
@@ -150,7 +154,7 @@ Or with SDL2 built from its source (`./configure --prefix=<this folder>/external
         src/player.cpp src/sound.cpp src/fx.cpp src/samples.cpp src/midi.cpp src/tsf_impl.cpp \
         ../tracker-custom/core/source/euclid/euclidEngine.cpp \
         ../tracker-custom/core/source/euclid/euclidSets.cpp -o build/render
-    build/render sets/tracker-current.eus - 8 out.wav 100
+    build/render sets/current.eus - 8 out.wav 100
 
 ## Android (Retroid Pocket)
 
@@ -159,6 +163,10 @@ SDL2 2.30.9 from source, the engine from tracker-euclid's `generative`
 branch). Each push to `main` is also published as a release (`build-<run>`,
 version `0.1.<run>`) with the `.apk` attached.
 
+**From [itch.io](https://glitzyheart.itch.io/euclid-pocket)**: download
+the `.apk` there and open it on the handheld (allow installing from this
+source when asked); it's a release build of a GitHub one, signed with the
+same key, so either installs over the other.
 **With [Obtainium](https://github.com/ImranR98/Obtainium)**: add the app
 from `https://github.com/rjfrizz/euclid-pocket`, and it installs and updates
 from the releases. **By hand**: download the `.apk` from the latest release
@@ -288,14 +296,14 @@ back on the launch point (each setting only if it's still as the move left
 it). Play one with **L2 + Select + the D-pad** (up A, right B, down C, left
 D), on its own or with whatever else is in the stack, or with A on its
 tile. Moves are the project's: saved with it (and between runs), not with a
-set slot; the Tracker doesn't have them.
+set slot.
 
 **Groove** (a channel's settings, after Division; the list scrolls):
 **Swing** (every second step later, up to 75%), **Lay back** (every step a
 little late, behind the beat), **Ghosts** (a second, quiet Euclidean
 pattern on the rests, replaying the last notes softly) and **Avoid** (rest
 wherever another channel plays: a bass avoiding the kick makes one line
-with it). Saved in the set; the engine does them, so the Tracker has them.
+with it). Saved in the set.
 
 **Role** (a channel's settings, under On): what the channel is for: Bed,
 Bass, Melody or Drums. **A + B on the Role row** sets the channel up for it
@@ -378,11 +386,10 @@ cycle) and **Modal vamp** (Dorian, up a half step and back).
 nearest the one before. The bass (the chord's lowest note) stays where the
 channel put it; the upper voices keep their notes but move by octaves to
 the places closest to the last chord's, so common tones hold and the rest
-move by step instead of the whole chord jumping. Saved in the set (the
-engine does it, so the Tracker's firmware has it too).
+move by step instead of the whole chord jumping. Saved in the set.
 
 A channel is shown by the name of the sound it plays (there's no Name
-setting; names given on the Tracker are kept in the set but not shown).
+setting; a name stored in a set file is kept but not shown).
 A channel's on / off is its **On** row (Settings, left column): staged, so
 it changes at the launch point; **B** mutes at once. The amber pill in the
 header shows a Fill, Freeze or Heat while it's held, and the footer what the
@@ -403,9 +410,9 @@ page, for the engine it's on (a Prism channel offers Model, Harmonics,
 Timbre, Morph...; Strike its Structure, Brightness, Damping...). The
 modulator moves the setting around where it's set, each audio block, on a
 Part or Mono channel alike (Amount 100%: the setting's whole range), and
-the setting itself stays as it was saved. Each is a MIDI CC underneath, so
-the Tracker sends the same to a MIDI device; other CCs reach the SoundFont
-(expression 11, sustain 64).
+the setting itself stays as it was saved. The mixer ones are MIDI CCs
+underneath, so a part sent to MIDI sends them to the device too; other CCs
+reach the SoundFont (expression 11, sustain 64).
 
 Right past D are the **master modulators**, M1-M4, for the effects: Dest
 is one of the reverb's, the delay's or Haze's settings (size, damp, level,
@@ -440,9 +447,9 @@ modal colour, gospel plagal motion, moves through a shared pedal or scale.
 once, and when its last chord comes the key stays there (the Key and Scale
 rows show it). Play another from the new key to keep moving.
 
-**Pitch lanes** (Settings, right column) is the Tracker's Perform >
-Progression setting: **Off in prog** rests the channels' pitch lanes while a
-progression plays, so they don't fight its chords; **Play** keeps them.
+**Pitch lanes** (Settings, right column) sets what the channels' pitch
+lanes do while a progression plays: **Off in prog** rests them, so they
+don't fight its chords; **Play** keeps them.
 It's saved in the set (and starts as Off in prog).
 
 **Held notes** (Settings, right column): what happens to notes still
@@ -527,7 +534,7 @@ says.)
 synth's): its engine's cards (Classic four, Prism four, Strike two), left /
 right between them, A + D-pad to change a setting, A + B back to the preset.
 
-**Sets** has the 8 set slots and the scenes, as the Tracker keeps them:
+**Sets** has the 8 set slots and the scenes:
 **A** (on letting go) loads a slot or launches a scene, **A + B** saves what's
 playing into it. Scenes A-D are snapshots of all 8 channels and the key;
 launching one lands at the launch point. **Home** is the set as it was
@@ -564,21 +571,20 @@ a key change, a scene or set), the header counts the beats to it. **Launch**
 (Settings) sets how often that comes: Bar or 2 bars for quick shifts, 4 bars
 for slow ones.
 
-Edits are heard straight away (rhythm and key changes at the launch point,
-as on the Tracker with Shift held).
+Edits are heard straight away (rhythm and key changes at the launch
+point).
 
 ## Files
 
-- `sets/` - set files (`.eus`), as on the Tracker's card: `current.eus` and
+- `sets/` - set files (`.eus`): `current.eus` and
   `current.scn` (the working state and its scenes, saved on quit and when
   Android puts the app away, loaded at start), and the slots `set1.eus` to
   `set8.eus` with their scenes (`set1.scn`...) and the Pocket's sounds and
   mix (`set1.pocket`...), and each scene's sounds and mix beside its scenes
-  (`current.pscn`, `set1.pscn`...; the Tracker ignores them). (Older versions kept the working state in
+  (`current.pscn`, `set1.pscn`...). (Older versions kept the working state in
   `pocket.eus`; it's read once if there's no `current.eus`.)
 - `projects/NAME/Euclid/` - a whole project: the working state, its scenes,
-  the 8 slots and theirs, and the Pocket's sounds and mix for each, laid out
-  as a Tracker project's `Euclid/` folder (copy one either way). **Project**
+  the 8 slots and theirs, and the Pocket's sounds and mix for each. **Project**
   (Settings, right column) opens one, after asking: let go of A and the
   footer asks, **C** opens it and any other button leaves things as they
   are. **New (empty)** (asked the same way) starts a clean slate (each channel's music cleared, the slots and scenes
@@ -593,24 +599,12 @@ as on the Tracker with Shift held).
 - `pocket.cfg` - the same as a `.pocket` file, plus the MIDI device and
   clock, for next time.
 
-### With the Tracker
-
-A set file is the Tracker's own (the same code writes it), and the Pocket
-keeps them as the Tracker does, so copying the whole `Sets/` folder either
-way carries the working state, the 8 slots and every scene. A
-set carries the 8 channels (rhythms, notes, modes, chords, modulators,
-lanes), the key and the progression. It doesn't carry the tempo (on the
-Tracker that's the project's), and the Tracker ignores the `.pocket` file.
-A Polyend Tracker *project* (patterns, songs, its instruments and samples)
-can't be opened here. A channel's sound differs between the two: on the
-Tracker it's whatever is on that MIDI channel or that sample instrument of
-the project; here it's the part's sound in this list.
-
 ## Plan
 
 1. Mac: engine + SoundFont piano + a first screen. *(done)*
-2. More of the Tracker's pages: SEQ note entry, modulators *(done)*, Shift lanes *(done)*, the
-   Perform page (Freeze, chord and mode tools), scenes and chains.
+2. More pages: SEQ note entry, modulators *(done)*, lanes *(done)*,
+   performance tools (Freeze, chord and mode tools) *(done)*, scenes and
+   chains.
 3. Android: an APK for the Retroid. *(first build: SDL's AAudio output;
    latency and the button mapping to check on the device, Oboe if needed)*
 4. MIDI out (USB, Bluetooth) *(done)*, samples *(done)*, a mixer with effects
