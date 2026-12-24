@@ -6409,8 +6409,10 @@ void Ui::drawMixer(Canvas& c)
 
     // Where the MIDI goes, and the clock.
     const std::string dev = MidiOut::get().current();
-    snprintf(buf, sizeof(buf), "MIDI: %s%s", dev.empty() ? "off" : dev.c_str(),
-             !dev.empty() && P().clockOut() ? " + clock" : "");
+    const uint32_t lost = MidiOut::get().dropped();
+    snprintf(buf, sizeof(buf), "MIDI: %s%s%s", dev.empty() ? "off" : dev.c_str(),
+             !dev.empty() && P().clockOut() ? " + clock" : "",
+             !dev.empty() && lost ? ("  (" + std::to_string(lost) + " lost: the link is full)").c_str() : "");
     fit(c, buf, fxW - 36, 15);
     label(c, fxX + 18, ly + 32, buf, kDim, 15);
 }

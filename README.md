@@ -97,7 +97,12 @@ A part's **Out** (Mixer page) sends its notes, CCs and pitch bend **Here**
 
 **Clock out** adds MIDI clock (24 a beat), start and stop. Messages are
 timed to the sample, so external sounds line up with the internal ones.
-Bluetooth adds roughly 10-20 ms with some jitter; USB is tighter.
+Bluetooth adds roughly 10-20 ms with some jitter; USB is tighter. A
+Bluetooth link carries only a few hundred messages a second, so modulators'
+CCs go out at most once every 25 ms each (the newest value), the Pocket's
+own synth settings' CCs not at all, and the Mixer page's MIDI line counts
+any messages the link still couldn't take ("12 lost"): if it climbs, the
+clock is losing beats too, so send fewer strips to MIDI or use USB.
 
 **Record** (Settings, right column) set to With Start: Start then records
 until you stop, and the header shows REC and the time. Each take goes in

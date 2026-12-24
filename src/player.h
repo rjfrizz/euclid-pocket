@@ -63,6 +63,10 @@ class Player
     // Called by the engine's output, on the audio thread.
     void midiNote(int part, int note, int velocity); // velocity 0: off
     void midiMessage(const uint8_t* bytes, int count);
+    // A CC to the device: at most one a CC every kCcGapMs (the newest
+    // value), so modulators can't crowd out the notes and clock on a slow
+    // link (Bluetooth).
+    void midiCc(int part, int cc, int value);
 
   private:
     Sound snd;
@@ -85,4 +89,10 @@ class Player
     // average), and while frozen, the gain that keeps it there.
     float playingPower = 0, frozenPower = 0, duck = 1;
     int octavesUp = 0;
+    static constexpr int kCcGapMs = 25;
+    int16_t ccSent[16][128] = {};    // last value sent (-1: none; set in init)
+    int16_t ccWaiting[16][128] = {}; // newer, not yet sent (-1: none)
+    uint64_t ccAt[16][128] = {};     // when the last went
+    bool ccAny = false;         // any waiting
+    void flushCcs(bool all);
 };

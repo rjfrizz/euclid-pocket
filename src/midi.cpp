@@ -70,6 +70,7 @@ std::string MidiOut::scanBluetooth() { return "Connect Bluetooth MIDI in Audio M
 
 void MidiOut::open(const std::string& name)
 {
+    droppedCount = 0;
     State& s = macState(*this);
     s.dest = 0;
     s.name.clear();
@@ -93,18 +94,22 @@ bool MidiOut::isOpen() const { return state && state->dest != 0; }
 
 uint64_t MidiOut::nowNs() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
-void MidiOut::send(const uint8_t* bytes, int count, uint64_t atNs)
+bool MidiOut::send(const uint8_t* bytes, int count, uint64_t atNs)
 {
     if (!state || !state->dest)
-        return;
+        return false;
     // CLOCK_UPTIME_RAW is mach_absolute_time in nanoseconds.
     const MIDITimeStamp when = atNs ? atNs * state->timebase.denom / state->timebase.numer : 0;
     Byte buf[64];
     MIDIPacketList* list = reinterpret_cast<MIDIPacketList*>(buf);
     MIDIPacket* p = MIDIPacketListInit(list);
     p = MIDIPacketListAdd(list, sizeof(buf), p, when, count, bytes);
-    if (p)
-        MIDISend(state->port, state->dest, list);
+    if (!p || MIDISend(state->port, state->dest, list) != noErr)
+    {
+        droppedCount++;
+        return false;
+    }
+    return true;
 }
 
 #elif defined(__ANDROID__)
@@ -234,6 +239,7 @@ std::string MidiOut::scanBluetooth()
 
 void MidiOut::open(const std::string& name)
 {
+    droppedCount = 0;
     State& s = androidState(*this);
     closePort(s);
     if (name.empty())
@@ -269,16 +275,29 @@ uint64_t MidiOut::nowNs()
     return static_cast<uint64_t>(t.tv_sec) * 1000000000ull + t.tv_nsec;
 }
 
-void MidiOut::send(const uint8_t* bytes, int count, uint64_t atNs)
+bool MidiOut::send(const uint8_t* bytes, int count, uint64_t atNs)
 {
     if (!state)
-        return;
+        return false;
     // Never wait on the audio thread: if the port's being opened or closed,
     // this message is dropped.
     std::unique_lock<std::mutex> g(state->mutex, std::try_to_lock);
     if (!g.owns_lock() || !state->port)
-        return;
-    AMidiInputPort_sendWithTimestamp(state->port, bytes, count, atNs ? static_cast<int64_t>(atNs) : 0);
+    {
+        if (state->port)
+            droppedCount++;
+        return false;
+    }
+    // Short (or an error): the MIDI service's queue is full, as when a
+    // Bluetooth link can't keep up.
+    const ssize_t n =
+        AMidiInputPort_sendWithTimestamp(state->port, bytes, count, atNs ? static_cast<int64_t>(atNs) : 0);
+    if (n != count)
+    {
+        droppedCount++;
+        return false;
+    }
+    return true;
 }
 
 #else
@@ -301,6 +320,6 @@ uint64_t MidiOut::nowNs()
     clock_gettime(CLOCK_MONOTONIC, &t);
     return static_cast<uint64_t>(t.tv_sec) * 1000000000ull + t.tv_nsec;
 }
-void MidiOut::send(const uint8_t*, int, uint64_t) {}
+bool MidiOut::send(const uint8_t*, int, uint64_t) { return false; }
 
 #endif

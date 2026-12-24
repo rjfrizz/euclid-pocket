@@ -152,12 +152,10 @@ void onCc(uint8_t cc, uint8_t value, uint8_t channel)
     // A Sound target's CC is applied straight from the modulator (above).
     if (toSound(part) && Sound::targetOfCc(cc) < 0)
         snd().controlChange(part, cc, value);
-    if (toMidi(part))
-    {
-        const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | (part & 15)), static_cast<uint8_t>(cc & 127),
-                              static_cast<uint8_t>(value & 127)};
-        Player::get().midiMessage(m, 3);
-    }
+    // To the device: not the CCs that are the Pocket's own synth settings
+    // (they mean nothing there), and spaced out (Player::midiCc).
+    if (toMidi(part) && !(Sound::targetOfCc(cc) >= Sound::kMixTargets))
+        Player::get().midiCc(part, cc, value);
 }
 void onBend(int16_t value, uint8_t channel)
 {
@@ -192,6 +190,12 @@ Player& Player::get()
 
 void Player::init(int rate)
 {
+    for (int p = 0; p < 16; p++)
+        for (int k = 0; k < 128; k++)
+        {
+            ccSent[p][k] = ccWaiting[p][k] = -1;
+            ccAt[p][k] = 0;
+        }
     sampleRate = rate;
     snd.setSampleRate(rate);
     rng ^= onMillis() * 2654435761u;
@@ -260,6 +264,7 @@ void Player::render(float* out, int frames)
     snd.setTempo(tempo);
     blockFrames = frames;
     blockNs = MidiOut::nowNs();
+    flushCcs(false);
     int done = 0;
     while (done < frames)
     {
@@ -384,6 +389,53 @@ void Player::midiMessage(const uint8_t* bytes, int count)
 {
     const uint64_t at = blockNs + static_cast<uint64_t>((blockAt + blockFrames) * 1e9 / sampleRate);
     MidiOut::get().send(bytes, count, at);
+}
+
+void Player::midiCc(int part, int cc, int value)
+{
+    part &= 15;
+    cc &= 127;
+    value &= 127;
+    if (ccSent[part][cc] == value && ccWaiting[part][cc] < 0)
+        return;
+    const uint64_t now = MidiOut::nowNs();
+    if (now - ccAt[part][cc] >= kCcGapMs * 1000000ull)
+    {
+        const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | part), static_cast<uint8_t>(cc), static_cast<uint8_t>(value)};
+        midiMessage(m, 3);
+        ccSent[part][cc] = static_cast<int16_t>(value);
+        ccWaiting[part][cc] = -1;
+        ccAt[part][cc] = now;
+        return;
+    }
+    ccWaiting[part][cc] = static_cast<int16_t>(value);
+    ccAny = true;
+}
+
+void Player::flushCcs(bool all)
+{
+    if (!ccAny)
+        return;
+    const uint64_t now = MidiOut::nowNs();
+    bool left = false;
+    for (int p = 0; p < 16; p++)
+        for (int k = 0; k < 128; k++)
+        {
+            const int v = ccWaiting[p][k];
+            if (v < 0)
+                continue;
+            if (!all && now - ccAt[p][k] < kCcGapMs * 1000000ull)
+            {
+                left = true;
+                continue;
+            }
+            const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | p), static_cast<uint8_t>(k), static_cast<uint8_t>(v)};
+            MidiOut::get().send(m, 3, 0);
+            ccSent[p][k] = static_cast<int16_t>(v);
+            ccWaiting[p][k] = -1;
+            ccAt[p][k] = now;
+        }
+    ccAny = left;
 }
 
 void Player::midiNote(int part, int note, int velocity)
