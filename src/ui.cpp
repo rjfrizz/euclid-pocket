@@ -1080,7 +1080,7 @@ const Row kMixRows[] = {
     MIX_ROW("Reso", resonance, 0, 127, 8, fmtInt, nullptr),
     MIX_ROW("Reverb", reverb, 0, 127, 10, fmtInt, nullptr),
     MIX_ROW("Delay", delay, 0, 127, 10, fmtInt, nullptr),
-    MIX_ROW("Clouds", clouds, 0, 127, 10, fmtInt, nullptr),
+    MIX_ROW("Haze", clouds, 0, 127, 10, fmtInt, nullptr),
     MIX_ROW("Out", out, 0, 2, 1,
             [](Ui&, int v, char* o, size_t n) { copyText(o, n, v == 1 ? "MIDI" : (v == 2 ? "Both" : "Here")); },
             [](Ui& u) { return stripOf(u.selectedChannel()) < Sound::kParts; }),
@@ -1171,7 +1171,7 @@ const SynthColumn kSynthColumns[] = {
 };
 constexpr int kSynthColumnCount = sizeof(kSynthColumns) / sizeof(kSynthColumns[0]); // the most, and the page's slots
 const SynthColumn kPlaitsColumns[] = {
-    {"Plaits",
+    {"Prism",
      6,
      {synth::kEngine, synth::kModel, synth::kHarmonics, synth::kTimbre, synth::kMorph, synth::kAux}},
     {"Gate and envelope",
@@ -1183,7 +1183,7 @@ const SynthColumn kPlaitsColumns[] = {
      {synth::kTune, synth::kKeys, synth::kLfoRate, synth::kVibrato, synth::kLevel, synth::kVelocity}},
 };
 const SynthColumn kRingsColumns[] = {
-    {"Rings",
+    {"Strike",
      7,
      {synth::kEngine, synth::kResonator, synth::kPolyphony, synth::kStructure, synth::kBrightness, synth::kDamping,
       synth::kPosition}},
@@ -1226,7 +1226,7 @@ std::vector<int> channelTargets(Ui& u)
 const char* targetName(int t)
 {
     static const char* const mix[Sound::kMixTargets] = {"Volume",      "Pan",        "Strip cutoff", "Strip reso",
-                                                        "Reverb send", "Delay send", "Clouds send"};
+                                                        "Reverb send", "Delay send", "Haze send"};
     if (t >= 0 && t < Sound::kMixTargets)
         return mix[t];
     if (t >= Sound::kMixTargets && t < Sound::kModTargets)
@@ -1410,7 +1410,7 @@ Config readConfigFrom(std::istream& in)
             if (!l)
                 continue;
             c.synthValues[p] = v;
-            c.synthNames[p] = restOf(l);
+            c.synthNames[p] = synth::currentName(restOf(l));
         }
         else if (k == "mix")
         {
@@ -2217,7 +2217,7 @@ std::string keptSound(const std::string& scene, const std::string& live, uint8_t
             int livePart;
             std::string liveName;
             if (part < kChannels && (channels >> part & 1) && it != liveSynth.end() &&
-                synthLine(it->second, livePart, liveName) && liveName == name)
+                synthLine(it->second, livePart, liveName) && synth::currentName(liveName) == synth::currentName(name))
                 line = it->second;
         }
         else if (line.rfind("master ", 0) == 0 && all)
@@ -2863,18 +2863,18 @@ const FxField kFxFields[] = {
     {"pingpong", "ping-pong", &Sound::Fx::delayPingPong, false, 0, 1},
     {"delaylevel", "delay level", &Sound::Fx::delayLevel, true, 0, 127},
     {"master", "master", &Sound::Fx::master, true, 0, 127},
-    {"cloudsmode", "Clouds mode", &Sound::Fx::cloudsMode, false, 0, mi::kCloudsModes - 1},
-    {"cloudsposition", "Clouds position", &Sound::Fx::cloudsPosition, true, 0, 127},
-    {"cloudssize", "Clouds size", &Sound::Fx::cloudsSize, true, 0, 127},
-    {"cloudspitch", "Clouds pitch", &Sound::Fx::cloudsPitch, true, -24, 24},
-    {"cloudsdensity", "Clouds density", &Sound::Fx::cloudsDensity, true, 0, 127},
-    {"cloudstexture", "Clouds texture", &Sound::Fx::cloudsTexture, true, 0, 127},
-    {"cloudsfeedback", "Clouds feedback", &Sound::Fx::cloudsFeedback, true, 0, 127},
-    {"cloudsspread", "Clouds spread", &Sound::Fx::cloudsSpread, true, 0, 127},
-    {"cloudsreverb", "Clouds reverb", &Sound::Fx::cloudsReverb, true, 0, 127},
-    {"cloudsfreeze", "Clouds freeze", &Sound::Fx::cloudsFreeze, false, 0, 1},
-    {"cloudslevel", "Clouds level", &Sound::Fx::cloudsLevel, true, 0, 127},
-    {"cloudspitchfrom", "Clouds pitch from", &Sound::Fx::cloudsPitchFrom, false, 0, kChannels},
+    {"cloudsmode", "Haze mode", &Sound::Fx::cloudsMode, false, 0, mi::kCloudsModes - 1},
+    {"cloudsposition", "Haze position", &Sound::Fx::cloudsPosition, true, 0, 127},
+    {"cloudssize", "Haze size", &Sound::Fx::cloudsSize, true, 0, 127},
+    {"cloudspitch", "Haze pitch", &Sound::Fx::cloudsPitch, true, -24, 24},
+    {"cloudsdensity", "Haze density", &Sound::Fx::cloudsDensity, true, 0, 127},
+    {"cloudstexture", "Haze texture", &Sound::Fx::cloudsTexture, true, 0, 127},
+    {"cloudsfeedback", "Haze feedback", &Sound::Fx::cloudsFeedback, true, 0, 127},
+    {"cloudsspread", "Haze spread", &Sound::Fx::cloudsSpread, true, 0, 127},
+    {"cloudsreverb", "Haze reverb", &Sound::Fx::cloudsReverb, true, 0, 127},
+    {"cloudsfreeze", "Haze freeze", &Sound::Fx::cloudsFreeze, false, 0, 1},
+    {"cloudslevel", "Haze level", &Sound::Fx::cloudsLevel, true, 0, 127},
+    {"cloudspitchfrom", "Haze pitch from", &Sound::Fx::cloudsPitchFrom, false, 0, kChannels},
 };
 constexpr int kFxFieldCount = sizeof(kFxFields) / sizeof(kFxFields[0]);
 static_assert(mfLaneLast < mfSynth && mfSynth + synth::kParamCount <= mfFx && mfFx + kFxFieldCount <= kMoveFieldIds,
@@ -3225,8 +3225,9 @@ void Ui::setMoveBlob(int ch, int f, const std::string& b)
             return;
         Sound& snd = P().sound();
         const int s = stripOf(ch);
+        const std::string named = synth::currentName(b);
         for (int i = 0; i < snd.presetCount(); i++)
-            if (b == snd.presetName(i))
+            if (named == snd.presetName(i))
             {
                 if (snd.partPreset(s) != i)
                 {
@@ -3262,7 +3263,7 @@ std::string Ui::moveItem(const MoveChange& m) const
             if (fieldRel(f))
                 snprintf(v, sizeof(v), "%s %+d", kFxFields[f - mfFx].shown, m.value);
             else if (f == mfFx + 8)
-                snprintf(v, sizeof(v), "Clouds %s", mi::cloudsModeName(m.value));
+                snprintf(v, sizeof(v), "Haze %s", mi::cloudsModeName(m.value));
             else
                 snprintf(v, sizeof(v), "%s %d", kFxFields[f - mfFx].shown, m.value);
             return v;
@@ -3652,6 +3653,8 @@ Move parseMove(std::istringstream& l)
             {
                 if (!fromHex(p[4], c.blob) || (blobSize(f) && c.blob.size() != blobSize(f)))
                     continue; // a modulator or lane from another version
+                if (f == mfSound)
+                    c.blob = synth::currentName(c.blob); // an older name (Plaits ...)
             }
             if (p[0] == "G")
                 c.global = true;
@@ -6370,8 +6373,8 @@ void Ui::drawMixer(Canvas& c)
         c.rect(fxX - 2, kPanelY - 2, fxW + 4, h + 4, kAccent, 18, 150);
     if (mixFx)
         c.rect(fxX, kPanelY, fxW, h, kCard, 16);
-    label(c, fxX + 18, kPanelY + 26, fxClouds ? "Clouds" : "Effects", mixFx ? kAccent : kText, 22, Weight::bold);
-    label(c, fxX + fxW - 18, kPanelY + 26, fxClouds ? "< Effects" : "Clouds >", kDim, 15, Weight::bold, Align::right);
+    label(c, fxX + 18, kPanelY + 26, fxClouds ? "Haze" : "Effects", mixFx ? kAccent : kText, 22, Weight::bold);
+    label(c, fxX + fxW - 18, kPanelY + 26, fxClouds ? "< Effects" : "Haze >", kDim, 15, Weight::bold, Align::right);
     if (fxClouds)
     {
         // Mutable Instruments Clouds, wet only: the strips' Clouds sends in.
@@ -6390,7 +6393,7 @@ void Ui::drawMixer(Canvas& c)
             label(c, fxX + 18, y, line, kDim, 15);
             y += 22;
         }
-        label(c, fxX + 18, y + 10, "Mutable Instruments Clouds", kDim, 15);
+        label(c, fxX + 18, y + 10, "Haze, the granular processor", kDim, 15);
         return;
     }
     for (int i = 0; i < kFxRowCount; i++)
@@ -6435,7 +6438,7 @@ void Ui::drawSynth(Canvas& c)
         label(c, kMargin + 32, kPanelY + 104,
               "To use the synth, pick one of its sounds in Sound (Settings page): FM Piano, Bell, Acid,", kSoft, 20);
         label(c, kMargin + 32, kPanelY + 134,
-              "Warm Pad, Kick, Plaits Pluck, Rings Modal... They come after the SoundFont's presets.", kSoft, 20);
+              "Warm Pad, Kick, Prism Pluck, Strike Modal... They come after the SoundFont's presets.", kSoft, 20);
         return;
     }
 
@@ -6472,7 +6475,7 @@ void Ui::drawSynth(Canvas& c)
             label(c, x0 + 18, kPanelY + 52 + 4 * kPanelLine + 17, "Env 1: level.  Env 2: filter, FM", kDim, 15);
         else if (!classic && col == 0 && layout.columns == kPlaitsColumns)
         {
-            label(c, x0 + 18, below, "Mutable Instruments Plaits:", kDim, 15);
+            label(c, x0 + 18, below, "Prism, the macro oscillator:", kDim, 15);
             label(c, x0 + 18, below + 22, "Harmonics, Timbre and Morph", kDim, 15);
             label(c, x0 + 18, below + 44, "do what the model makes them", kDim, 15);
         }
@@ -6487,7 +6490,7 @@ void Ui::drawSynth(Canvas& c)
             label(c, x0 + 18, below, "With LPG Envelope", kDim, 15);
         else if (!classic && col == 0 && layout.columns == kRingsColumns)
         {
-            label(c, x0 + 18, below, "Mutable Instruments Rings:", kDim, 15);
+            label(c, x0 + 18, below, "Strike, the resonator:", kDim, 15);
             label(c, x0 + 18, below + 22, "each note strikes it, its", kDim, 15);
             label(c, x0 + 18, below + 44, "voices taking them in turn;", kDim, 15);
             label(c, x0 + 18, below + 66, "Damping sets how long they", kDim, 15);

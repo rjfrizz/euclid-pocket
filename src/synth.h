@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include <stdint.h>
 
 namespace mi
@@ -135,7 +137,10 @@ struct Patch
 
 int presetCount();
 const Patch& preset(int i);
-int presetByName(const char* name); // -1 if there's none
+int presetByName(const char* name); // -1 if there's none (old names too)
+// A sound's name as it's called now: the Prism and Strike presets were
+// "Plaits ..." and "Rings ..." in older saves.
+std::string currentName(const std::string& name);
 
 // The voices: polyphonic, each playing a strip's patch (a pointer, so
 // edits are heard on the notes already sounding).

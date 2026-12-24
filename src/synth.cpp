@@ -184,44 +184,44 @@ std::vector<Patch>& presets()
             p.v[s.first] = static_cast<int16_t>(s.second);
         list.push_back(p);
     };
-    plaitsAdd("Plaits Pluck", {{kModel, 8}, {kHarmonics, 40}, {kTimbre, 56}, {kMorph, 40}, {kLpgDecay, 50},
+    plaitsAdd("Prism Pluck", {{kModel, 8}, {kHarmonics, 40}, {kTimbre, 56}, {kMorph, 40}, {kLpgDecay, 50},
                                {kLpgColour, 70}, {kTimbreMod, 20}});
-    plaitsAdd("Plaits VCF Bass", {{kModel, 0}, {kHarmonics, 50}, {kTimbre, 40}, {kMorph, 30}, {kLpgDecay, 58},
+    plaitsAdd("Prism VCF Bass", {{kModel, 0}, {kHarmonics, 50}, {kTimbre, 40}, {kMorph, 30}, {kLpgDecay, 58},
                                   {kLpgColour, 40}, {kTimbreMod, 30}, {kLevel, 127}});
-    plaitsAdd("Plaits PD Lead", {{kModel, 1}, {kHarmonics, 70}, {kTimbre, 60}, {kMorph, 50}, {kLpg, 1},
+    plaitsAdd("Prism PD Lead", {{kModel, 1}, {kHarmonics, 70}, {kTimbre, 60}, {kMorph, 50}, {kLpg, 1},
                                  {kAttack, 10}, {kRelease, 50}, {kVibrato, 10}, {kLfoRate, 72}});
-    plaitsAdd("Plaits DX Keys", {{kModel, 2}, {kHarmonics, 0}, {kTimbre, 64}, {kMorph, 64}, {kLpgDecay, 84},
+    plaitsAdd("Prism DX Keys", {{kModel, 2}, {kHarmonics, 0}, {kTimbre, 64}, {kMorph, 64}, {kLpgDecay, 84},
                                  {kLpgColour, 90}});
-    plaitsAdd("Plaits DX Bass", {{kModel, 3}, {kHarmonics, 20}, {kTimbre, 64}, {kMorph, 64}, {kLpgDecay, 64},
+    plaitsAdd("Prism DX Bass", {{kModel, 3}, {kHarmonics, 20}, {kTimbre, 64}, {kMorph, 64}, {kLpgDecay, 64},
                                  {kLpgColour, 80}});
-    plaitsAdd("Plaits Terrain", {{kModel, 5}, {kHarmonics, 50}, {kTimbre, 50}, {kMorph, 70}, {kLpg, 1},
+    plaitsAdd("Prism Terrain", {{kModel, 5}, {kHarmonics, 50}, {kTimbre, 50}, {kMorph, 70}, {kLpg, 1},
                                  {kAttack, 40}, {kRelease, 80}, {kTimbreMod, 10}});
-    plaitsAdd("Plaits Strings", {{kModel, 6}, {kHarmonics, 30}, {kTimbre, 64}, {kMorph, 64}, {kLpg, 1},
+    plaitsAdd("Prism Strings", {{kModel, 6}, {kHarmonics, 30}, {kTimbre, 64}, {kMorph, 64}, {kLpg, 1},
                                  {kAttack, 80}, {kRelease, 96}});
-    plaitsAdd("Plaits Chip", {{kModel, 7}, {kHarmonics, 20}, {kTimbre, 64}, {kMorph, 40}, {kLpgDecay, 60},
+    plaitsAdd("Prism Chip", {{kModel, 7}, {kHarmonics, 20}, {kTimbre, 64}, {kMorph, 40}, {kLpgDecay, 60},
                               {kTimbreMod, 40}});
-    plaitsAdd("Plaits Fold", {{kModel, 9}, {kHarmonics, 40}, {kTimbre, 40}, {kMorph, 60}, {kLpgDecay, 60},
+    plaitsAdd("Prism Fold", {{kModel, 9}, {kHarmonics, 40}, {kTimbre, 40}, {kMorph, 60}, {kLpgDecay, 60},
                               {kTimbreMod, 30}});
-    plaitsAdd("Plaits FM Bell", {{kModel, 10}, {kHarmonics, 80}, {kTimbre, 60}, {kMorph, 30}, {kLpgDecay, 94},
+    plaitsAdd("Prism FM Bell", {{kModel, 10}, {kHarmonics, 80}, {kTimbre, 60}, {kMorph, 30}, {kLpgDecay, 94},
                                  {kLpgColour, 100}, {kTimbreMod, 30}});
-    plaitsAdd("Plaits Grain", {{kModel, 11}, {kHarmonics, 60}, {kTimbre, 64}, {kMorph, 40}, {kLpg, 1},
+    plaitsAdd("Prism Grain", {{kModel, 11}, {kHarmonics, 60}, {kTimbre, 64}, {kMorph, 40}, {kLpg, 1},
                                {kAttack, 30}, {kRelease, 70}});
-    plaitsAdd("Plaits Organ", {{kModel, 12}, {kHarmonics, 40}, {kTimbre, 50}, {kMorph, 64}, {kLpg, 1},
+    plaitsAdd("Prism Organ", {{kModel, 12}, {kHarmonics, 40}, {kTimbre, 50}, {kMorph, 64}, {kLpg, 1},
                                {kAttack, 4}, {kRelease, 40}});
-    plaitsAdd("Plaits Wavetbl", {{kModel, 13}, {kHarmonics, 30}, {kTimbre, 60}, {kMorph, 64}, {kLpg, 1},
+    plaitsAdd("Prism Wavetbl", {{kModel, 13}, {kHarmonics, 30}, {kTimbre, 60}, {kMorph, 64}, {kLpg, 1},
                                  {kAttack, 20}, {kSustain, 110}, {kRelease, 70}});
-    plaitsAdd("Plaits Chords", {{kModel, 14}, {kHarmonics, 40}, {kTimbre, 64}, {kMorph, 50}, {kLpg, 1},
+    plaitsAdd("Prism Chords", {{kModel, 14}, {kHarmonics, 40}, {kTimbre, 64}, {kMorph, 50}, {kLpg, 1},
                                 {kAttack, 30}, {kRelease, 90}});
-    plaitsAdd("Plaits Speech", {{kModel, 15}, {kHarmonics, 90}, {kTimbre, 64}, {kMorph, 40}, {kLpgDecay, 70}});
-    plaitsAdd("Plaits Swarm", {{kModel, 16}, {kHarmonics, 50}, {kTimbre, 64}, {kMorph, 70}, {kLpg, 1},
+    plaitsAdd("Prism Speech", {{kModel, 15}, {kHarmonics, 90}, {kTimbre, 64}, {kMorph, 40}, {kLpgDecay, 70}});
+    plaitsAdd("Prism Swarm", {{kModel, 16}, {kHarmonics, 50}, {kTimbre, 64}, {kMorph, 70}, {kLpg, 1},
                                {kAttack, 80}, {kRelease, 100}});
-    plaitsAdd("Plaits Noise", {{kModel, 17}, {kHarmonics, 50}, {kTimbre, 80}, {kMorph, 90}, {kLpgDecay, 56}});
-    plaitsAdd("Plaits Drops", {{kModel, 18}, {kHarmonics, 50}, {kTimbre, 64}, {kMorph, 70}, {kLpgDecay, 90}});
-    plaitsAdd("Plaits String", {{kModel, 19}, {kHarmonics, 40}, {kTimbre, 60}, {kMorph, 50}, {kLevel, 127}});
-    plaitsAdd("Plaits Modal", {{kModel, 20}, {kHarmonics, 50}, {kTimbre, 70}, {kMorph, 60}});
-    plaitsAdd("Plaits Kick", {{kModel, 21}, {kKeys, 0}, {kTune, -24}, {kHarmonics, 40}, {kTimbre, 50}, {kMorph, 60}});
-    plaitsAdd("Plaits Snare", {{kModel, 22}, {kKeys, 0}, {kTune, -10}, {kHarmonics, 50}, {kTimbre, 60}, {kMorph, 40}});
-    plaitsAdd("Plaits Hat", {{kModel, 23}, {kKeys, 0}, {kTune, 12}, {kHarmonics, 50}, {kTimbre, 80}, {kMorph, 30}});
+    plaitsAdd("Prism Noise", {{kModel, 17}, {kHarmonics, 50}, {kTimbre, 80}, {kMorph, 90}, {kLpgDecay, 56}});
+    plaitsAdd("Prism Drops", {{kModel, 18}, {kHarmonics, 50}, {kTimbre, 64}, {kMorph, 70}, {kLpgDecay, 90}});
+    plaitsAdd("Prism String", {{kModel, 19}, {kHarmonics, 40}, {kTimbre, 60}, {kMorph, 50}, {kLevel, 127}});
+    plaitsAdd("Prism Modal", {{kModel, 20}, {kHarmonics, 50}, {kTimbre, 70}, {kMorph, 60}});
+    plaitsAdd("Prism Kick", {{kModel, 21}, {kKeys, 0}, {kTune, -24}, {kHarmonics, 40}, {kTimbre, 50}, {kMorph, 60}});
+    plaitsAdd("Prism Snare", {{kModel, 22}, {kKeys, 0}, {kTune, -10}, {kHarmonics, 50}, {kTimbre, 60}, {kMorph, 40}});
+    plaitsAdd("Prism Hat", {{kModel, 23}, {kKeys, 0}, {kTune, 12}, {kHarmonics, 50}, {kTimbre, 80}, {kMorph, 30}});
 
     // Rings. Resonators: 0 modal, 1 sympathetic strings, 2 string, 3 FM,
     // 4 sympathetic strings in chords (Structure picks the chord), 5 string
@@ -236,19 +236,19 @@ std::vector<Patch>& presets()
             p.v[s.first] = static_cast<int16_t>(s.second);
         list.push_back(p);
     };
-    ringsAdd("Rings Modal", {{kResonator, 0}, {kPolyphony, 2}, {kStructure, 40}, {kBrightness, 70}, {kDamping, 70},
+    ringsAdd("Strike Modal", {{kResonator, 0}, {kPolyphony, 2}, {kStructure, 40}, {kBrightness, 70}, {kDamping, 70},
                              {kPosition, 30}});
-    ringsAdd("Rings Mallet", {{kResonator, 0}, {kPolyphony, 4}, {kStructure, 80}, {kBrightness, 50}, {kDamping, 50},
+    ringsAdd("Strike Mallet", {{kResonator, 0}, {kPolyphony, 4}, {kStructure, 80}, {kBrightness, 50}, {kDamping, 50},
                               {kPosition, 60}, {kLevel, 127}});
-    ringsAdd("Rings Sympath", {{kResonator, 1}, {kPolyphony, 2}, {kStructure, 60}, {kBrightness, 60}, {kDamping, 80},
+    ringsAdd("Strike Sympath", {{kResonator, 1}, {kPolyphony, 2}, {kStructure, 60}, {kBrightness, 60}, {kDamping, 80},
                                {kPosition, 50}});
-    ringsAdd("Rings Pluck", {{kResonator, 2}, {kPolyphony, 4}, {kStructure, 30}, {kBrightness, 60}, {kDamping, 60},
+    ringsAdd("Strike Pluck", {{kResonator, 2}, {kPolyphony, 4}, {kStructure, 30}, {kBrightness, 60}, {kDamping, 60},
                              {kPosition, 30}, {kLevel, 127}});
-    ringsAdd("Rings FM", {{kResonator, 3}, {kPolyphony, 2}, {kStructure, 50}, {kBrightness, 70}, {kDamping, 60},
+    ringsAdd("Strike FM", {{kResonator, 3}, {kPolyphony, 2}, {kStructure, 50}, {kBrightness, 70}, {kDamping, 60},
                           {kPosition, 40}});
-    ringsAdd("Rings Chords", {{kResonator, 4}, {kPolyphony, 1}, {kStructure, 40}, {kBrightness, 60}, {kDamping, 76},
+    ringsAdd("Strike Chords", {{kResonator, 4}, {kPolyphony, 1}, {kStructure, 40}, {kBrightness, 60}, {kDamping, 76},
                               {kPosition, 50}});
-    ringsAdd("Rings Verb", {{kResonator, 5}, {kPolyphony, 2}, {kStructure, 50}, {kBrightness, 60}, {kDamping, 90},
+    ringsAdd("Strike Verb", {{kResonator, 5}, {kPolyphony, 2}, {kStructure, 50}, {kBrightness, 60}, {kDamping, 90},
                             {kPosition, 70}});
     return list;
 }
@@ -353,7 +353,7 @@ void formatParam(int p, int v, char* out, int len)
         }
         case kEngineFormat:
         {
-            static const char* const engines[kEngineCount] = {"Classic", "Plaits", "Rings"};
+            static const char* const engines[kEngineCount] = {"Classic", "Prism", "Strike"};
             snprintf(out, len, "%s", engines[v < 0 || v >= kEngineCount ? 0 : v]);
             break;
         }
@@ -378,10 +378,20 @@ const Patch& preset(int i)
     const auto& p = presets();
     return p[i < 0 || i >= static_cast<int>(p.size()) ? 0 : i];
 }
+std::string currentName(const std::string& name)
+{
+    if (name.rfind("Plaits ", 0) == 0)
+        return "Prism " + name.substr(7);
+    if (name.rfind("Rings ", 0) == 0)
+        return "Strike " + name.substr(6);
+    return name;
+}
+
 int presetByName(const char* name)
 {
+    const std::string n = currentName(name);
     for (int i = 0; i < presetCount(); i++)
-        if (strcmp(preset(i).name, name) == 0)
+        if (n == preset(i).name)
             return i;
     return -1;
 }

@@ -26,6 +26,12 @@ trademarks of Polyend Sp. z o.o.
 * **Copyright**: Copyright 2012-2021 Emilie Gillet
 * **License**: MIT (the notice at the top of each file, and `external/mutable/stmlib/LICENSE`)
 
+* **In the app**: Plaits is the **Prism** synth engine (the macro
+  oscillator), Rings the **Strike** engine (the resonator), and Clouds the
+  **Haze** effect (the granular processor). The modules' names aren't used
+  for them, following the eurorack repository's guidelines for derivative
+  works ("Mutable Instruments" is a registered trademark).
+
 EUCLID Pocket is not affiliated with or endorsed by Mutable Instruments.
 
 * **Data from other products, inside Plaits**: the Six-op FM models' three

@@ -439,11 +439,11 @@ struct FxTarget
 const FxTarget kFxTargetList[Sound::kFxTargets] = {
     {"Reverb size", &Sound::Fx::reverbSize, 0, 127},       {"Reverb damp", &Sound::Fx::reverbDamp, 0, 127},
     {"Reverb level", &Sound::Fx::reverbLevel, 0, 127},     {"Delay feedback", &Sound::Fx::delayFeedback, 0, 127},
-    {"Delay level", &Sound::Fx::delayLevel, 0, 127},       {"Clouds position", &Sound::Fx::cloudsPosition, 0, 127},
-    {"Clouds size", &Sound::Fx::cloudsSize, 0, 127},       {"Clouds pitch", &Sound::Fx::cloudsPitch, -24, 24},
-    {"Clouds density", &Sound::Fx::cloudsDensity, 0, 127}, {"Clouds texture", &Sound::Fx::cloudsTexture, 0, 127},
-    {"Clouds feedback", &Sound::Fx::cloudsFeedback, 0, 127}, {"Clouds spread", &Sound::Fx::cloudsSpread, 0, 127},
-    {"Clouds reverb", &Sound::Fx::cloudsReverb, 0, 127},   {"Clouds level", &Sound::Fx::cloudsLevel, 0, 127},
+    {"Delay level", &Sound::Fx::delayLevel, 0, 127},       {"Haze position", &Sound::Fx::cloudsPosition, 0, 127},
+    {"Haze size", &Sound::Fx::cloudsSize, 0, 127},       {"Haze pitch", &Sound::Fx::cloudsPitch, -24, 24},
+    {"Haze density", &Sound::Fx::cloudsDensity, 0, 127}, {"Haze texture", &Sound::Fx::cloudsTexture, 0, 127},
+    {"Haze feedback", &Sound::Fx::cloudsFeedback, 0, 127}, {"Haze spread", &Sound::Fx::cloudsSpread, 0, 127},
+    {"Haze reverb", &Sound::Fx::cloudsReverb, 0, 127},   {"Haze level", &Sound::Fx::cloudsLevel, 0, 127},
 };
 
 // A repeatable random -1..1 for (modulator, cycle).

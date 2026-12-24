@@ -34,9 +34,9 @@ so a Tracker set (`Sets/*.eus`) plays here.
   with the set.
 
   A patch's **Engine** (first on the Synth page) picks what makes the sound:
-  **Classic** (the above), or one of two Mutable Instruments modules, their
-  own code (Emilie Gillet's, MIT):
-  - **Plaits**, the macro oscillator: all 24 of its models (VA with a
+  **Classic** (the above), or one of two engines built on open-source
+  module code (see License, below):
+  - **Prism**, the macro oscillator: all 24 of its models (VA with a
     filter, phase distortion, the three six-op FM banks, wave terrain,
     string machine, chiptune, VA, waveshaper, two-op FM, grain, additive,
     wavetable, chords, speech, swarm, noise, particles, string, modal, and
@@ -47,19 +47,19 @@ so a Tracker set (`Sets/*.eus`) plays here.
     note's length doesn't matter) or follows **Envelope** (Env 1 opens it,
     as if LEVEL were patched: held notes sustain). **Env >** pitch, timbre
     and morph are the attenuverters with the internal envelope.
-  - **Rings**, the resonator: modal, sympathetic strings, string, FM,
+  - **Strike**, the resonator: modal, sympathetic strings, string, FM,
     sympathetic strings in chords (**Structure** picks the chord) and string
     with reverb; **Structure**, **Brightness**, **Damping** and **Position**
     as on the panel; **Polyphony** 1-4. Each note strikes it with its
     internal exciter and its voices take the notes in turn; they ring as
     Damping has them (a note's end and velocity don't change them).
 
-  Their presets come after the Classic ones: Plaits Pluck, VCF Bass, PD
+  Their presets come after the Classic ones: Prism Pluck, VCF Bass, PD
   Lead, DX Keys and Bass, Terrain, Strings, Chip, Fold, FM Bell, Grain,
   Organ, Wavetbl, Chords, Speech, Swarm, Noise, Drops, String, Modal, Kick,
-  Snare, Hat; Rings Modal, Mallet, Sympath, Pluck, FM, Chords, Verb. (A Mono
+  Snare, Hat; Strike Modal, Mallet, Sympath, Pluck, FM, Chords, Verb. (A Mono
   channel reaches the first 48 sounds of its list: with no samples, the
-  Classic presets and Plaits' first 16.)
+  Classic presets and Prism's first 16.)
 - **Samples** (`.wav`, 16/24/32-bit or float, mono or stereo, any rate): put
   them in `samples/`, in folders. They're listed after the SoundFont's
   presets in the **Sound** row, and load when the app starts.
@@ -104,7 +104,7 @@ until you stop, and the header shows REC and the time. Each take goes in
 `recordings/<date> <time>/` in the app's folder: `mix.wav`, the stereo
 master as you hear it, and a file for each strip a playing channel uses
 (`ch1 Bass.wav`, `ch2 Pads.wav`), with its
-volume and pan but before the reverb, delay and Clouds. All are 24-bit,
+volume and pan but before the reverb, delay and Haze. All are 24-bit,
 48 kHz, the same length, and start together, so they line up in a DAW;
 they run on 2 seconds after stop for the effects to ring out. Only the
 app's own sound is recorded, not what a MIDI device plays.
@@ -250,7 +250,7 @@ dyads, mute the bed (B, or Select + B for a role), change pulses (B + the
 D-pad), the key, any channel setting. The footer lists what's stacked, and
 the channels in it have amber numbers; a rhythm change previews in its
 strip. Let go without changing anything and L2 is a page back, as ever.
-The effects (Clouds, the reverb and the delay, on the Mixer page) wait and
+The effects (Haze, the reverb and the delay, on the Mixer page) wait and
 land with the rest. Sounds, the mixer strips and the Synth page change at
 once while you hold L2 (so you hear what you pick), and they're kept with
 the stack's move; scenes,
@@ -261,9 +261,9 @@ Heat are played live, so they aren't stacked.
 over any scene. Launch a stack you like, then **A + B** on a Move tile keeps
 it. What it changed is kept as changes, so it does the same thing to
 different music: amounts relative (pulses +2, octave up, key up a 4th, a
-strip's volume +10, its Clouds send, the reverb level), choices as they
+strip's volume +10, its Haze send, the reverb level), choices as they
 were (chord Dyad 3rd, mode, mutes, a progression, a sound by its name, a
-synth setting, Clouds' mode), a modulator or lane as it was, whole, and
+synth setting, Haze's mode), a modulator or lane as it was, whole, and
 channels by their role where they have one (the Melody, the Bed), so a
 move finds them in any set. **A + left / right** on the tile sets when it
 comes back: it stays, or after 1, 2, 4 or 8 bars, when what it changed goes
@@ -381,9 +381,9 @@ Mod amount / Mod rate, CC, Delay and Fade for MIDI CC and Fine pitch.
 
 **Dest** also lists the channel's own sound, after the engine's
 destinations: its strip (Volume, Pan, Strip cutoff, Strip reso, Reverb,
-Delay and Clouds sends), then every setting of its synth patch on the Synth
-page, for the engine it's on (a Plaits channel offers Model, Harmonics,
-Timbre, Morph...; Rings its Structure, Brightness, Damping...). The
+Delay and Haze sends), then every setting of its synth patch on the Synth
+page, for the engine it's on (a Prism channel offers Model, Harmonics,
+Timbre, Morph...; Strike its Structure, Brightness, Damping...). The
 modulator moves the setting around where it's set, each audio block, on a
 Part or Mono channel alike (Amount 100%: the setting's whole range), and
 the setting itself stays as it was saved. Each is a MIDI CC underneath, so
@@ -391,8 +391,8 @@ the Tracker sends the same to a MIDI device; other CCs reach the SoundFont
 (expression 11, sustain 64).
 
 Right past D are the **master modulators**, M1-M4, for the effects: Dest
-is one of the reverb's, the delay's or Clouds' settings (size, damp, level,
-feedback; Clouds' position, size, pitch, density, texture, feedback,
+is one of the reverb's, the delay's or Haze's settings (size, damp, level,
+feedback; Haze's position, size, pitch, density, texture, feedback,
 spread, reverb, level), with a smooth shape (sine, triangle, square, saws,
 random steps, smooth random, drift), Amount, Rate and Phase. Synced rates
 run with the music from Play; free ones (Hz) run all the time. They're saved
@@ -482,12 +482,11 @@ when Pitch lanes is "Off in prog".
 **Mixer** has a strip for each channel (its part's, or its Mono output's),
 then **Effects** at the right: left /
 right moves along them, up / down through the settings. Each strip sends
-to the reverb, the delay and **Clouds**; right again from Effects shows
-Clouds' own settings.
+to the reverb, the delay and **Haze**; right again from Effects shows
+Haze's own settings.
 
-**Clouds** is Mutable Instruments' granular processor (its own code, MIT),
-wet only, at its own 32 kHz: what the strips send it goes into its buffer,
-and comes back by **Level**. Its four modes, as on the module: **Granular**
+**Haze**, the granular processor, is wet only, at its own 32 kHz: what the strips send it goes into its buffer,
+and comes back by **Level**. Its four modes: **Granular**
 (grains of the buffer: Position where from, Size how long, Pitch, Density
 how many (under noon evenly, over noon at random), Texture their shape),
 **Stretch** (time-stretched and pitch-shifted), **Looping dly** (a delay:
@@ -497,18 +496,18 @@ Looping dly, Density diffuses and Texture filters (low-pass under noon,
 high-pass over). **Feedback**, **Spread** and **Reverb**
 are the Blend knob's other three; **Freeze** holds the buffer, so it
 plays on with nothing sent. **Pitch from** sets a channel whose notes move
-the pitch, as a sequence: each note it plays shifts Clouds by its distance
+the pitch, as a sequence: each note it plays shifts Haze by its distance
 from the key's root in octave 4 (C4 in C, so C3 is -12, G4 +7), on top of
 Pitch, and holds until the next (to ±48 semitones). The channel still plays
-its own sound: to use it only as Clouds' sequence, turn its strip's Volume
-down (its sends go with it) and send other strips to Clouds, which then
+its own sound: to use it only as Haze's sequence, turn its strip's Volume
+down (its sends go with it) and send other strips to Haze, which then
 plays their sound at its notes.
-(The module's upstream code, since 2023, has
-its stretch mode silent; it's fixed here, as `external/mutable/README.md`
+(The upstream code it's built on, since 2023,
+has its stretch mode silent; it's fixed here, as `external/mutable/README.md`
 says.)
 
 **Synth** edits the channel's synth sound (when its Sound is one of the
-synth's): its engine's cards (Classic four, Plaits four, Rings two), left /
+synth's): its engine's cards (Classic four, Prism four, Strike two), left /
 right between them, A + D-pad to change a setting, A + B back to the preset.
 
 **Sets** has the 8 set slots and the scenes, as the Tracker keeps them:
@@ -604,3 +603,5 @@ the project; here it's the part's sound in this list.
 
 EUCLID Pocket is free and open source under the [MIT License](LICENSE).
 Third-party components keep their own licenses: see [NOTICE.md](NOTICE.md).
+Prism, Strike and Haze are built on Émilie Gillet's open-source code for the
+Plaits, Rings and Clouds modules (MIT).
