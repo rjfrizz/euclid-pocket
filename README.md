@@ -95,8 +95,11 @@ A part's **Out** (Mixer page) sends its notes, CCs and pitch bend **Here**
   the devices found join the list. Android can only connect *to* Bluetooth
   MIDI devices (synths, keyboards, adapters like CME WIDI), not be one.
 
-**Clock out** adds MIDI clock (24 a beat), start and stop. Messages are
-timed to the sample, so external sounds line up with the internal ones.
+**Clock out** adds MIDI clock (24 a beat), start and stop. MIDI goes out
+from its own thread, each message at its own time rather than in a burst
+with each audio block, so the clock's pulses stay evenly spaced (a
+receiver like AUM judges the tempo by their gaps) and external sounds line
+up with the internal ones.
 Bluetooth adds roughly 10-20 ms with some jitter; USB is tighter. A
 Bluetooth link carries only a few hundred messages a second, so modulators'
 CCs go out at most once every 25 ms each (the newest value), the Pocket's

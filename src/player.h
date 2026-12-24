@@ -91,20 +91,26 @@ class Player
     int octavesUp = 0;
     static constexpr int kCcGapMs = 25; // the least; more while the link is behind
     int ccGapMs = kCcGapMs;
-    uint32_t clearBlocks = 0; // blocks since the backlog emptied
-    // Messages the device couldn't take yet, to go again in order (a ring).
-    static constexpr int kBacklog = 1024;
+    uint32_t clearBlocks = 0; // blocks since the link last fell behind
+    // MIDI goes out from its own thread, each message at its time (not in
+    // a burst per audio block: receivers judge tempo by the clock's gaps),
+    // in order; one the device refuses waits and goes again. A ring: the
+    // player's threads (holding its mutex) add, the MIDI thread takes.
+    static constexpr int kQueue = 2048;
     struct Pending
     {
+        uint64_t atNs;
         uint8_t bytes[3];
         uint8_t count;
     };
-    Pending backlog[kBacklog];
-    int backlogHead = 0, backlogCount = 0;
+    Pending queue[kQueue];
+    std::atomic<uint32_t> qHead{0}, qTail{0}; // taken, added
+    std::atomic<bool> midiBehind{false};      // a send refused lately
     void sendOrKeep(const uint8_t* bytes, int count, uint64_t atNs);
-    void flushBacklog();
+    void midiThread();
   public:
-    int midiBacklog() const { return backlogCount; }
+    int midiBacklog() const { return static_cast<int>(qTail.load() - qHead.load()); }
+    bool midiCatchingUp() const { return midiBehind.load(); }
   private:
     int16_t ccSent[16][128] = {};    // last value sent (-1: none; set in init)
     int16_t ccWaiting[16][128] = {}; // newer, not yet sent (-1: none)

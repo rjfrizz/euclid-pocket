@@ -3,6 +3,7 @@
 #include "midi.h"
 
 #include <chrono>
+#include <thread>
 #include <math.h>
 
 namespace
@@ -190,6 +191,12 @@ Player& Player::get()
 
 void Player::init(int rate)
 {
+    static bool threadUp = false;
+    if (!threadUp)
+    {
+        threadUp = true;
+        std::thread([this] { midiThread(); }).detach();
+    }
     for (int p = 0; p < 16; p++)
         for (int k = 0; k < 128; k++)
         {
@@ -264,7 +271,18 @@ void Player::render(float* out, int frames)
     snd.setTempo(tempo);
     blockFrames = frames;
     blockNs = MidiOut::nowNs();
-    flushBacklog();
+    // The CCs' gap: wider while the link is behind, back down once it's
+    // kept up a while.
+    if (midiBehind)
+    {
+        clearBlocks = 0;
+        ccGapMs = ccGapMs * 2 > 400 ? 400 : ccGapMs * 2;
+    }
+    else if (++clearBlocks > 200 && ccGapMs > kCcGapMs)
+    {
+        clearBlocks = 0;
+        ccGapMs = ccGapMs / 2 < kCcGapMs ? kCcGapMs : ccGapMs / 2;
+    }
     flushCcs(false);
     int done = 0;
     while (done < frames)
@@ -392,53 +410,63 @@ void Player::midiMessage(const uint8_t* bytes, int count)
     sendOrKeep(bytes, count, at);
 }
 
-// Behind (a full link): kept, after what's already waiting, so the order
-// holds and nothing's lost (a clock pulse late, not missing).
+// Queued for the MIDI thread, to go at atNs (0: now), after what's waiting.
 void Player::sendOrKeep(const uint8_t* bytes, int count, uint64_t atNs)
 {
-    if (count < 1 || count > 3)
+    if (count < 1 || count > 3 || !MidiOut::get().isOpen())
         return;
-    if (backlogCount == 0 && MidiOut::get().send(bytes, count, atNs))
-        return;
-    if (!MidiOut::get().isOpen())
-        return;
-    if (backlogCount == kBacklog)
+    const uint32_t t = qTail.load(std::memory_order_relaxed);
+    if (t - qHead.load(std::memory_order_acquire) >= static_cast<uint32_t>(kQueue))
     {
         MidiOut::get().droppedCount++; // far behind: this one's lost
         return;
     }
-    Pending& p = backlog[(backlogHead + backlogCount) % kBacklog];
+    Pending& p = queue[t % kQueue];
+    p.atNs = atNs ? atNs : MidiOut::nowNs();
     for (int i = 0; i < count; i++)
         p.bytes[i] = bytes[i];
     p.count = static_cast<uint8_t>(count);
-    backlogCount++;
+    qTail.store(t + 1, std::memory_order_release);
 }
 
-void Player::flushBacklog()
+// Sends each message when its time comes (to within a fraction of a ms),
+// with that time, so the gaps between clock pulses stay even.
+void Player::midiThread()
 {
-    if (!MidiOut::get().isOpen())
+    using namespace std::chrono;
+    uint64_t refusedAt = 0;
+    for (;;)
     {
-        backlogCount = 0;
-        return;
-    }
-    while (backlogCount > 0)
-    {
-        const Pending& p = backlog[backlogHead];
-        if (!MidiOut::get().send(p.bytes, p.count, 0))
-            break;
-        backlogHead = (backlogHead + 1) % kBacklog;
-        backlogCount--;
-    }
-    // The CCs' gap: wider while behind, back down once it's kept up a while.
-    if (backlogCount > 0)
-    {
-        clearBlocks = 0;
-        ccGapMs = ccGapMs * 2 > 400 ? 400 : ccGapMs * 2;
-    }
-    else if (++clearBlocks > 200 && ccGapMs > kCcGapMs)
-    {
-        clearBlocks = 0;
-        ccGapMs = ccGapMs / 2 < kCcGapMs ? kCcGapMs : ccGapMs / 2;
+        const uint32_t h = qHead.load(std::memory_order_relaxed);
+        if (h == qTail.load(std::memory_order_acquire))
+        {
+            if (midiBehind && MidiOut::nowNs() - refusedAt > 500000000ull)
+                midiBehind = false;
+            std::this_thread::sleep_for(microseconds(500));
+            continue;
+        }
+        const Pending& p = queue[h % kQueue];
+        const uint64_t now = MidiOut::nowNs();
+        if (p.atNs > now + 200000) // early: wait for it (in short naps)
+        {
+            const uint64_t wait = p.atNs - now - 100000;
+            std::this_thread::sleep_for(nanoseconds(wait < 2000000 ? wait : 2000000));
+            continue;
+        }
+        if (!MidiOut::get().isOpen())
+        {
+            qHead.store(h + 1, std::memory_order_release); // closed: drop
+            continue;
+        }
+        if (MidiOut::get().send(p.bytes, p.count, p.atNs > now ? p.atNs : 0))
+        {
+            qHead.store(h + 1, std::memory_order_release);
+            continue;
+        }
+        // Refused (the link full): the same one again shortly, in order.
+        midiBehind = true;
+        refusedAt = now;
+        std::this_thread::sleep_for(milliseconds(1));
     }
 }
 
@@ -450,7 +478,7 @@ void Player::midiCc(int part, int cc, int value)
     if (ccSent[part][cc] == value && ccWaiting[part][cc] < 0)
         return;
     const uint64_t now = MidiOut::nowNs();
-    if (backlogCount == 0 && now - ccAt[part][cc] >= static_cast<uint64_t>(ccGapMs) * 1000000ull)
+    if (!midiBehind && now - ccAt[part][cc] >= static_cast<uint64_t>(ccGapMs) * 1000000ull)
     {
         const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | part), static_cast<uint8_t>(cc), static_cast<uint8_t>(value)};
         midiMessage(m, 3);
@@ -475,7 +503,7 @@ void Player::flushCcs(bool all)
             const int v = ccWaiting[p][k];
             if (v < 0)
                 continue;
-            if (!all && (backlogCount > 0 || now - ccAt[p][k] < static_cast<uint64_t>(ccGapMs) * 1000000ull))
+            if (!all && (midiBehind || now - ccAt[p][k] < static_cast<uint64_t>(ccGapMs) * 1000000ull))
             {
                 left = true;
                 continue;
