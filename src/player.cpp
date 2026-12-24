@@ -242,13 +242,13 @@ void Player::stop()
     if (sendClock)
     {
         const uint8_t stopMsg = 0xFC;
-        MidiOut::get().send(&stopMsg, 1, 0);
+        sendOrKeep(&stopMsg, 1, 0); // after any clocks still waiting
     }
     for (int p = 0; p < Sound::kParts; p++)
         if (toMidi(p))
         {
             const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | p), 123, 0};
-            MidiOut::get().send(m, 3, 0);
+            sendOrKeep(m, 3, 0);
         }
 }
 
@@ -264,6 +264,7 @@ void Player::render(float* out, int frames)
     snd.setTempo(tempo);
     blockFrames = frames;
     blockNs = MidiOut::nowNs();
+    flushBacklog();
     flushCcs(false);
     int done = 0;
     while (done < frames)
@@ -388,7 +389,57 @@ void Player::setOctaves(int n)
 void Player::midiMessage(const uint8_t* bytes, int count)
 {
     const uint64_t at = blockNs + static_cast<uint64_t>((blockAt + blockFrames) * 1e9 / sampleRate);
-    MidiOut::get().send(bytes, count, at);
+    sendOrKeep(bytes, count, at);
+}
+
+// Behind (a full link): kept, after what's already waiting, so the order
+// holds and nothing's lost (a clock pulse late, not missing).
+void Player::sendOrKeep(const uint8_t* bytes, int count, uint64_t atNs)
+{
+    if (count < 1 || count > 3)
+        return;
+    if (backlogCount == 0 && MidiOut::get().send(bytes, count, atNs))
+        return;
+    if (!MidiOut::get().isOpen())
+        return;
+    if (backlogCount == kBacklog)
+    {
+        MidiOut::get().droppedCount++; // far behind: this one's lost
+        return;
+    }
+    Pending& p = backlog[(backlogHead + backlogCount) % kBacklog];
+    for (int i = 0; i < count; i++)
+        p.bytes[i] = bytes[i];
+    p.count = static_cast<uint8_t>(count);
+    backlogCount++;
+}
+
+void Player::flushBacklog()
+{
+    if (!MidiOut::get().isOpen())
+    {
+        backlogCount = 0;
+        return;
+    }
+    while (backlogCount > 0)
+    {
+        const Pending& p = backlog[backlogHead];
+        if (!MidiOut::get().send(p.bytes, p.count, 0))
+            break;
+        backlogHead = (backlogHead + 1) % kBacklog;
+        backlogCount--;
+    }
+    // The CCs' gap: wider while behind, back down once it's kept up a while.
+    if (backlogCount > 0)
+    {
+        clearBlocks = 0;
+        ccGapMs = ccGapMs * 2 > 400 ? 400 : ccGapMs * 2;
+    }
+    else if (++clearBlocks > 200 && ccGapMs > kCcGapMs)
+    {
+        clearBlocks = 0;
+        ccGapMs = ccGapMs / 2 < kCcGapMs ? kCcGapMs : ccGapMs / 2;
+    }
 }
 
 void Player::midiCc(int part, int cc, int value)
@@ -399,7 +450,7 @@ void Player::midiCc(int part, int cc, int value)
     if (ccSent[part][cc] == value && ccWaiting[part][cc] < 0)
         return;
     const uint64_t now = MidiOut::nowNs();
-    if (now - ccAt[part][cc] >= kCcGapMs * 1000000ull)
+    if (backlogCount == 0 && now - ccAt[part][cc] >= static_cast<uint64_t>(ccGapMs) * 1000000ull)
     {
         const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | part), static_cast<uint8_t>(cc), static_cast<uint8_t>(value)};
         midiMessage(m, 3);
@@ -424,13 +475,13 @@ void Player::flushCcs(bool all)
             const int v = ccWaiting[p][k];
             if (v < 0)
                 continue;
-            if (!all && now - ccAt[p][k] < kCcGapMs * 1000000ull)
+            if (!all && (backlogCount > 0 || now - ccAt[p][k] < static_cast<uint64_t>(ccGapMs) * 1000000ull))
             {
                 left = true;
                 continue;
             }
             const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | p), static_cast<uint8_t>(k), static_cast<uint8_t>(v)};
-            MidiOut::get().send(m, 3, 0);
+            sendOrKeep(m, 3, 0);
             ccSent[p][k] = static_cast<int16_t>(v);
             ccWaiting[p][k] = -1;
             ccAt[p][k] = now;

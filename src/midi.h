@@ -31,7 +31,8 @@ class MidiOut
     // Audio thread: one message, at a time on the monotonic clock (0: now).
     // False if it couldn't go (the device's queue full, or it's opening).
     bool send(const uint8_t* bytes, int count, uint64_t atNs);
-    // Messages that couldn't go since the device was opened.
+    // Messages lost since the device was opened (the player's backlog full:
+    // refused ones wait there and go again).
     uint32_t dropped() const { return droppedCount; }
     uint32_t droppedCount = 0;
     static uint64_t nowNs();

@@ -104,12 +104,7 @@ bool MidiOut::send(const uint8_t* bytes, int count, uint64_t atNs)
     MIDIPacketList* list = reinterpret_cast<MIDIPacketList*>(buf);
     MIDIPacket* p = MIDIPacketListInit(list);
     p = MIDIPacketListAdd(list, sizeof(buf), p, when, count, bytes);
-    if (!p || MIDISend(state->port, state->dest, list) != noErr)
-    {
-        droppedCount++;
-        return false;
-    }
-    return true;
+    return p && MIDISend(state->port, state->dest, list) == noErr;
 }
 
 #elif defined(__ANDROID__)
@@ -283,21 +278,12 @@ bool MidiOut::send(const uint8_t* bytes, int count, uint64_t atNs)
     // this message is dropped.
     std::unique_lock<std::mutex> g(state->mutex, std::try_to_lock);
     if (!g.owns_lock() || !state->port)
-    {
-        if (state->port)
-            droppedCount++;
         return false;
-    }
     // Short (or an error): the MIDI service's queue is full, as when a
     // Bluetooth link can't keep up.
     const ssize_t n =
         AMidiInputPort_sendWithTimestamp(state->port, bytes, count, atNs ? static_cast<int64_t>(atNs) : 0);
-    if (n != count)
-    {
-        droppedCount++;
-        return false;
-    }
-    return true;
+    return n == count;
 }
 
 #else

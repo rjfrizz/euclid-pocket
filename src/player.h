@@ -89,7 +89,23 @@ class Player
     // average), and while frozen, the gain that keeps it there.
     float playingPower = 0, frozenPower = 0, duck = 1;
     int octavesUp = 0;
-    static constexpr int kCcGapMs = 25;
+    static constexpr int kCcGapMs = 25; // the least; more while the link is behind
+    int ccGapMs = kCcGapMs;
+    uint32_t clearBlocks = 0; // blocks since the backlog emptied
+    // Messages the device couldn't take yet, to go again in order (a ring).
+    static constexpr int kBacklog = 1024;
+    struct Pending
+    {
+        uint8_t bytes[3];
+        uint8_t count;
+    };
+    Pending backlog[kBacklog];
+    int backlogHead = 0, backlogCount = 0;
+    void sendOrKeep(const uint8_t* bytes, int count, uint64_t atNs);
+    void flushBacklog();
+  public:
+    int midiBacklog() const { return backlogCount; }
+  private:
     int16_t ccSent[16][128] = {};    // last value sent (-1: none; set in init)
     int16_t ccWaiting[16][128] = {}; // newer, not yet sent (-1: none)
     uint64_t ccAt[16][128] = {};     // when the last went
