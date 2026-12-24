@@ -188,6 +188,7 @@ class Ui
     int pendingValue = 0;
     const Row* pendingRow = nullptr;
     int confirmProject = -1; // a project waiting for C (the list's index; past its end: New)
+    int confirmDelete = -1;  // a project to delete, waiting for C (the list's index)
 
     bool buttonTest = false;
 
@@ -543,5 +544,7 @@ class Ui
     void openProject(const std::string& name);
     // The Project row asks first: C opens it, any other button doesn't.
     void askProject(int v) { confirmProject = v; }
+    void askDelete(int v) { confirmDelete = v >= 1 && v <= static_cast<int>(projects.size()) ? v - 1 : -1; }
+    void deleteProject(const std::string& name);
     void newProject();
 };

@@ -592,6 +592,16 @@ const Row kGlobalRows[] = {
              copyText(o, n, u.projectName().empty() ? "Unsaved" : "New (empty)");
      },
      0, 0, 1, [](Ui& u) { return static_cast<int>(u.projectList().size()); }, true},
+    // Delete project: A + right picks one, letting go asks (C deletes it).
+    {"Delete project", [](Ui&) { return 0; }, [](Ui& u, int v) { u.askDelete(v); },
+     [](Ui& u, int v, char* o, size_t n) {
+         const auto& list = u.projectList();
+         if (v >= 1 && v <= static_cast<int>(list.size()))
+             copyText(o, n, list[v - 1].c_str());
+         else
+             copyText(o, n, list.empty() ? "None saved" : "A + right");
+     },
+     0, 0, 1, [](Ui& u) { return static_cast<int>(u.projectList().size()); }, true},
     // Save project: A + right picks how, letting go saves.
     {"Save project", [](Ui&) { return 0; }, [](Ui& u, int v) { u.saveProject(v == 1); },
      [](Ui& u, int v, char* o, size_t n) {
@@ -2048,6 +2058,29 @@ void Ui::scanProjects()
         if (e.is_directory(ec) && fs::exists(e.path() / "Euclid" / "current.eus", ec))
             projects.push_back(e.path().filename().string());
     std::sort(projects.begin(), projects.end());
+}
+
+void Ui::deleteProject(const std::string& name)
+{
+    std::error_code ec;
+    const fs::path p = fs::path(dir) / "projects" / name;
+    // Only a folder in projects/ (a name, not a path).
+    if (name.empty() || name.find('/') != std::string::npos || name == "." || name == ".." || !fs::is_directory(p, ec))
+    {
+        say("Can't delete " + name);
+        return;
+    }
+    fs::remove_all(p, ec);
+    if (ec)
+    {
+        say("Couldn't delete " + name + ": " + ec.message());
+        return;
+    }
+    const bool wasOpen = name == project;
+    if (wasOpen)
+        project.clear(); // what's playing stays, unsaved
+    scanProjects();
+    say(name + " deleted" + (wasOpen ? ": what's playing stays, unsaved (Save project keeps it)" : ""));
 }
 
 void Ui::saveProject(bool asNew)
@@ -3994,6 +4027,20 @@ void Ui::press(Button b)
         helpOpen = false;
         selectTapped = false;
         held[i] = b != Button::select ? false : held[i];
+        return;
+    }
+    // A project waiting to be deleted: C deletes it, any other button doesn't.
+    if (confirmDelete >= 0)
+    {
+        const int v = confirmDelete;
+        confirmDelete = -1;
+        held[i] = false; // this press is only the answer
+        if (b != Button::c || v >= static_cast<int>(projects.size()))
+        {
+            say("Not deleted");
+            return;
+        }
+        deleteProject(projects[v]);
         return;
     }
     // A project waiting to open: C opens it, any other button doesn't.
@@ -6759,6 +6806,16 @@ void Ui::drawFooter(Canvas& c)
         snprintf(buf, sizeof(buf), "%s -> %s", lastRaw.empty() ? "press a button" : lastRaw.c_str(),
                  names[static_cast<int>(lastButton)]);
         label(c, kMargin + 8, cy, buf, kAccent, kBody);
+        return;
+    }
+    // A project to delete, waiting for C.
+    if (confirmDelete >= 0 && confirmDelete < static_cast<int>(projects.size()))
+    {
+        char buf[160];
+        snprintf(buf, sizeof(buf), "Delete %s for good?   C: delete it   any other button: no",
+                 projects[confirmDelete].c_str());
+        fit(c, buf, kWidth - 2 * kMargin - 16, 22, Weight::bold);
+        label(c, kMargin + 8, cy, buf, kPulse, 22, Weight::bold);
         return;
     }
     // A project waiting for C.

@@ -567,8 +567,11 @@ as on the Tracker with Shift held).
   footer asks, **C** opens it and any other button leaves things as they
   are. **New (empty)** (asked the same way) starts a clean slate (each channel's music cleared, the slots and scenes
   emptied; the sounds stay); **Save project** saves as a new "Project N" or
-  over the one open. Opening or starting afresh first copies what's in
-  `sets/` to `sets/Previous/`.
+  over the one open (a new one takes the lowest free number). **Delete
+  project** (A + right picks one, let go of A) asks too: **C** deletes its
+  folder for good. Deleting the open one leaves what's playing, unsaved.
+  Opening or starting afresh first copies what's in `sets/` to
+  `sets/Previous/`.
 - `sounds/` - SoundFonts.
 - `samples/` - WAV files, in folders (see Sound).
 - `pocket.cfg` - the same as a `.pocket` file, plus the MIDI device and
