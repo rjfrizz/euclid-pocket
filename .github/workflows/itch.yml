@@ -3,7 +3,7 @@
 # numbered as the latest of them, so it installs over them and they over
 # it. Run by hand (Actions > Release APK > Run workflow); it lands as a
 # pre-release (itch-0.1.N), which Obtainium leaves alone, and as a run
-# artifact.
+# artifact, and to itch.io with butler once BUTLER_API_KEY is set.
 name: Release APK
 
 on:
@@ -112,3 +112,21 @@ jobs:
             --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
             --title "EUCLID Pocket 0.1.$BUILD_NUMBER (release build)" \
             --notes "A release build of 0.1.$BUILD_NUMBER for distributing: optimized, signed with the same key as the Obtainium builds."
+
+      # Then to itch.io with butler (glitzyheart.itch.io/euclid-pocket, its
+      # "android" channel), numbered like the release; skipped until the
+      # BUTLER_API_KEY secret is set.
+      - name: itch.io
+        working-directory: euclid-pocket/android
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if [ -z "$BUTLER_API_KEY" ]; then
+            echo "No BUTLER_API_KEY secret: not pushed to itch.io"
+            exit 0
+          fi
+          curl -sSfL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler && chmod +x butler/butler
+          ./butler/butler -V
+          ./butler/butler push "euclid-pocket-0.1.$BUILD_NUMBER.apk" glitzyheart/euclid-pocket:android \
+            --userversion "0.1.$BUILD_NUMBER"
