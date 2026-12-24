@@ -458,7 +458,9 @@ void Player::midiThread()
             qHead.store(h + 1, std::memory_order_release); // closed: drop
             continue;
         }
-        if (MidiOut::get().send(p.bytes, p.count, p.atNs > now ? p.atNs : 0))
+        // Always with a real time (never 0): Bluetooth puts it in each
+        // packet, and the receiver evens out the link's delivery by it.
+        if (MidiOut::get().send(p.bytes, p.count, p.atNs > now ? p.atNs : now))
         {
             qHead.store(h + 1, std::memory_order_release);
             continue;
